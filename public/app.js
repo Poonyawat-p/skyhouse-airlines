@@ -1,5 +1,5 @@
 import { AP, BIZ, COL, E, G, ROLES, bez, cost, ctrl, fl, nb } from "./shared.js";
-import { WORLD_PATH } from "./mapdata.js";
+import { IC, WORLD_PATH } from "./mapdata.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PLANE_PATH =
@@ -8,6 +8,7 @@ const PLANE_PATH =
 const role = location.hash === "#play" ? "team" : location.hash === "#staff" ? "staff" : "host";
 document.body.classList.toggle("play", role === "team");
 document.body.classList.toggle("staff", role === "staff");
+document.body.classList.toggle("lobby", role === "host");
 addEventListener("hashchange", () => location.reload());
 
 const room = new URLSearchParams(location.search).get("room") || "main";
@@ -79,9 +80,10 @@ function svgEl(tag, attrs = {}) {
 function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlaneClick }) {
   svg.innerHTML = "";
   const stage = svgEl("g", { transform: "translate(52 34.5) scale(0.9)" });
-  const edgesGroup = svgEl("g");
+  const edgesGroup = svgEl("g", { class: "map-live" });
+  const landmarksGroup = svgEl("g", { class: "map-landmarks" });
   const nodesGroup = svgEl("g");
-  const planesGroup = svgEl("g");
+  const planesGroup = svgEl("g", { class: "map-live" });
 
   stage.append(
     svgEl("path", {
@@ -92,6 +94,7 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
       "stroke-linejoin": "round",
     }),
     edgesGroup,
+    landmarksGroup,
     nodesGroup,
     planesGroup
   );
@@ -100,7 +103,7 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
   const TOP_LABELS = new Set(["DRW", "REK"]);
   const edgeEls = [];
   const placedPills = [];
-  const pillsGroup = svgEl("g");
+  const pillsGroup = svgEl("g", { class: "map-live" });
   stage.insertBefore(pillsGroup, nodesGroup);
 
   function minClearance(pt) {
@@ -179,6 +182,7 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
     stroke: "#ffb81c",
     "stroke-width": "3",
     visibility: "hidden",
+    class: "map-live",
   });
   pulse.innerHTML =
     '<animate attributeName="r" values="22;42;22" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;.2;1" dur="1.6s" repeatCount="indefinite"/>';
@@ -225,11 +229,19 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
       fill: "#ffb81c",
       "font-size": "17.9",
       "font-weight": "700",
-      class: "ap-lbl",
+      class: "ap-lbl map-live",
     });
     g.append(hit, ring, dot, code, wait);
     nodesGroup.append(g);
     nodeEls[a.c] = { g, ring, dot, wait, can: false };
+
+    if (IC[a.c]) {
+      const lmWrap = svgEl("g", { transform: `translate(${a.x} ${a.y - 24}) scale(0.72)` });
+      const lm = svgEl("g", { class: "lm-icon" });
+      lm.innerHTML = IC[a.c];
+      lmWrap.append(lm);
+      landmarksGroup.append(lmWrap);
+    }
 
     if (interactiveTip) {
       g.addEventListener("pointerenter", (ev) => showTip(a.c, ev));
@@ -363,13 +375,7 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
     }
   }
 
-  function setStarted(started) {
-    const vis = started ? "visible" : "hidden";
-    edgesGroup.setAttribute("visibility", vis);
-    pillsGroup.setAttribute("visibility", vis);
-    nodesGroup.setAttribute("visibility", vis);
-    planesGroup.setAttribute("visibility", vis);
-  }
+  function setStarted() {}
 
   return { syncStaticState, syncPlanes, setStarted };
 }
@@ -418,9 +424,8 @@ function getTimerLeft(s) {
 function renderHost() {
   const s = app.state;
   const started = Boolean(s?.started);
-  hostMap.setStarted(started);
-  $(".fly-banner").hidden = !started;
-  $("#hud").hidden = !started;
+  document.body.classList.toggle("lobby", !started);
+  document.body.classList.toggle("live-map", started);
   if (!s || !started) {
     $("#ov").hidden = true;
     return;

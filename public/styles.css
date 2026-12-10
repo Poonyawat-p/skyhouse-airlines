@@ -75,6 +75,12 @@ main {
   gap: 8px;
   padding: 0 16px 0 0;
   background: var(--sea);
+  transition: grid-template-columns 1.5s cubic-bezier(.42, 0, 1, 1), gap 1.5s cubic-bezier(.42, 0, 1, 1), padding 1.5s cubic-bezier(.42, 0, 1, 1);
+}
+body.lobby main {
+  grid-template-columns: minmax(0, 1fr) 0px;
+  gap: 0;
+  padding: 0;
 }
 body { display: flex; flex-direction: column; }
 @media (max-width: 960px) {
@@ -94,6 +100,21 @@ body { display: flex; flex-direction: column; }
   overflow: hidden;
 }
 .mapwrap svg, .tmapw svg { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
+#map { transform-origin: center center; }
+body.lobby #map { animation: mapLobbyGrow 1.8s cubic-bezier(.42, 0, 1, 1) forwards; }
+body.live-map #map { animation: mapStartZoom 1.5s cubic-bezier(.42, 0, 1, 1) forwards; }
+@keyframes mapLobbyGrow { from { transform: scale(.68); opacity: .35; } to { transform: scale(.82); opacity: 1; } }
+@keyframes mapStartZoom { from { transform: scale(.82); } to { transform: scale(1); } }
+
+.map-landmarks { opacity: 0; pointer-events: none; transition: opacity 1s cubic-bezier(.42, 0, 1, 1); }
+.map-landmarks .lm-icon { transform-box: fill-box; transform-origin: center; transition: transform 1.1s cubic-bezier(.42, 0, 1, 1); }
+body.lobby .map-landmarks { opacity: .95; }
+body.lobby .map-landmarks .lm-icon { transform: scale(1); }
+body.live-map .map-landmarks .lm-icon { transform: scale(.55); }
+
+.map-live { opacity: 1; transition: opacity 1.2s cubic-bezier(.42, 0, 1, 1) .3s; }
+body.lobby .map-live { opacity: 0; pointer-events: none; transition: none; }
+
 .mapwrap svg text.ap-lbl, .tmapw svg text.ap-lbl { paint-order: stroke; stroke: #0f3466; stroke-width: 3.5px; stroke-linejoin: round; }
 
 .fly-banner {
@@ -111,12 +132,13 @@ body { display: flex; flex-direction: column; }
   background: rgba(6, 21, 46, .78);
   border: 1px solid rgba(255, 184, 28, .45);
   backdrop-filter: blur(4px);
+  transition: opacity 1.1s cubic-bezier(.42, 0, 1, 1) .35s, transform 1.4s cubic-bezier(.42, 0, 1, 1) .15s;
 }
+body.lobby .fly-banner { opacity: 0; transform: translateY(-10px) scale(.95); transition: none; }
 .fly-banner .fly-lbl { font-size: clamp(14px, 1.35vw, 20px); color: var(--mute); font-weight: 600; }
 .fly-banner b { font-size: clamp(25px, 2.5vw, 40px); color: var(--amber); font-weight: 900; letter-spacing: .5px; line-height: 1; }
 .fly-banner .fly-city { font-size: clamp(20px, 2vw, 30px); color: var(--cloud); font-weight: 700; line-height: 1; }
 
-.fly-banner[hidden], .hud[hidden] { display: none; }
 .hud {
   display: flex;
   flex-direction: column;
@@ -124,6 +146,14 @@ body { display: flex; flex-direction: column; }
   padding: 14px 0;
   overflow-y: auto;
   min-height: 0;
+  transition: opacity 1.1s cubic-bezier(.42, 0, 1, 1) .35s, transform 1.4s cubic-bezier(.42, 0, 1, 1) .15s;
+}
+body.lobby .hud {
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transform: translateX(24px);
+  transition: none;
 }
 .hud > * { flex: none; }
 .hud > :first-child { margin-top: auto; }
