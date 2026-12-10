@@ -25,6 +25,7 @@ const app = {
   sel: 0,
   myHouse: null,
   staffRole: null,
+  staffCtrlOpen: false,
   staffMsg: "",
   teamErr: "",
   conn: "connecting",
@@ -682,6 +683,7 @@ function renderStaff() {
     m: app.staffMsg,
     c: app.conn,
     started: s.started,
+    ctrlOpen: isTicketControl ? app.staffCtrlOpen : false,
     h: s.h,
     sel: isTicketControl ? app.sel : 0,
     d: isTicketControl ? s.d : "",
@@ -704,101 +706,118 @@ function renderStaff() {
         <button class="btn amb" data-s="start">Start game</button>
       </div>`;
     }
-    const routes = selHouse.fly
-      ? `<span class="mute">In flight ${selHouse.fly.from} ✈ ${selHouse.fly.to}</span>`
-      : nb(selHouse.at)
-          .filter((code) => code !== selHouse.prev)
+    if (app.staffCtrlOpen) {
+      controlHtml = `<div class="staff-ctrl">
+        <h3>Tower Control</h3>
+        <div class="staff-head-meta">
+          <span>Fly to <b>${esc(G[s.d]?.n || s.d)}</b> (${s.d})</span>
+          <b id="s-tl">${fmtTime(getTimerLeft(s))}</b>
+        </div>
+        <div class="tools">
+          Destination every <input id="s-dur" type="number" value="${s.dur}" min="30" max="3600"> sec
+          <button class="btn ghost" data-s="newm">Change now</button>
+        </div>
+        <div class="rew" style="margin-top:10px">
+          ${
+            s.started
+              ? `<button class="btn" data-s="pause">${s.paused ? "Resume" : "Pause"}</button>`
+              : `<button class="btn amb" data-s="start">Start game</button>`
+          }
+          <button class="btn danger" data-s="reset">Reset game</button>
+          <button class="btn ghost" data-s="copy-play">Copy #play link</button>
+          <button class="btn ghost" data-s="copy-staff">Copy #staff link</button>
+        </div>
+
+        <h3>Control house</h3>
+        <div class="tabs">${s.h
           .map(
-            (code) =>
-              `<button class="btn" data-s="fly" data-v="${code}" ${
-                !s.started || s.paused || selHouse.tk < 1 || selHouse.fuel < 1 ? "disabled" : ""
-              }>${code} · fuel ${cost(selHouse.at, code)}</button>`
+            (x) =>
+              `<button class="tab ${x.id === app.sel ? "on" : ""}" style="color:${x.col}" data-s="sel" data-v="${x.id}">${esc(x.name)}</button>`
           )
-          .join("");
-
-    controlHtml = `<div class="staff-ctrl">
-      <h3>Tower Control</h3>
-      <div class="staff-head-meta">
-        <span>Fly to <b>${esc(G[s.d]?.n || s.d)}</b> (${s.d})</span>
-        <b id="s-tl">${fmtTime(getTimerLeft(s))}</b>
-      </div>
-      <div class="tools">
-        Destination every <input id="s-dur" type="number" value="${s.dur}" min="30" max="3600"> sec
-        <button class="btn ghost" data-s="newm">Change now</button>
-      </div>
-      <div class="rew" style="margin-top:10px">
-        ${
-          s.started
-            ? `<button class="btn" data-s="pause">${s.paused ? "Resume" : "Pause"}</button>`
-            : `<button class="btn amb" data-s="start">Start game</button>`
-        }
-        <button class="btn danger" data-s="reset">Reset game</button>
-        <button class="btn ghost" data-s="copy-play">Copy #play link</button>
-        <button class="btn ghost" data-s="copy-staff">Copy #staff link</button>
-      </div>
-
-      <h3>Control house</h3>
-      <div class="tabs">${s.h
-        .map(
-          (x) =>
-            `<button class="tab ${x.id === app.sel ? "on" : ""}" style="color:${x.col}" data-s="sel" data-v="${x.id}">${esc(x.name)}</button>`
-        )
-        .join("")}</div>
-      <div class="pass" style="margin-top:10px">
-        <div class="hd" style="background:${selHouse.col}"><span>${esc(selHouse.name)}</span><span>${
-          selHouse.fly ? `${selHouse.fly.from} ✈ ${selHouse.fly.to}` : `Gate ${selHouse.at}`
-        }</span></div>
-        <div class="bd">
-          <div><small>Passengers</small><b>${selHouse.pax}</b></div>
-          <div><small>Business seats</small><b>${selHouse.biz} ($${BIZ})</b></div>
-          <div><small>Fuel</small><b>${selHouse.fuel}</b><div class="bar"><i style="width:${selHouse.fuel}%;background:${
-            selHouse.fuel < 25 ? "#ff6b5e" : "#46d9a0"
-          }"></i></div></div>
-          <div><small>Tickets</small><b>${selHouse.tk}</b></div>
+          .join("")}</div>
+        <div class="pass" style="margin-top:10px">
+          <div class="hd" style="background:${selHouse.col}"><span>${esc(selHouse.name)}</span><span>${
+            selHouse.fly ? `${selHouse.fly.from} ✈ ${selHouse.fly.to}` : `Gate ${selHouse.at}`
+          }</span></div>
+          <div class="bd">
+            <div><small>Passengers</small><b>${selHouse.pax}</b></div>
+            <div><small>Business seats</small><b>${selHouse.biz} ($${BIZ})</b></div>
+            <div><small>Fuel</small><b>${selHouse.fuel}</b><div class="bar"><i style="width:${selHouse.fuel}%;background:${
+              selHouse.fuel < 25 ? "#ff6b5e" : "#46d9a0"
+            }"></i></div></div>
+            <div><small>Tickets</small><b>${selHouse.tk}</b></div>
+          </div>
+          <div class="perf"></div>
+          <div class="ft">
+            <button class="btn amb" data-s="board" ${
+              !s.started || selHouse.fly || selHouse.picked || selHouse.at === s.d ? "disabled" : ""
+            }>Board (${s.p[selHouse.at] ?? 0})</button>
+            <button class="btn ghost" data-s="off" ${!s.started || selHouse.fly || !selHouse.pax ? "disabled" : ""}>Let off</button>
+          </div>
         </div>
-        <div class="perf"></div>
-        <div class="ft">
-          <button class="btn amb" data-s="board" ${
-            !s.started || selHouse.fly || selHouse.picked || selHouse.at === s.d ? "disabled" : ""
-          }>Board (${s.p[selHouse.at] ?? 0})</button>
-          <button class="btn ghost" data-s="off" ${!s.started || selHouse.fly || !selHouse.pax ? "disabled" : ""}>Let off</button>
+
+        <h3>Manual rewards (${esc(selHouse.name)})</h3>
+        <div class="rew">
+          <button class="btn amb" data-s="rew" data-v="tk" data-n="1">+1 ticket</button>
+          <button class="btn amb" data-s="rew" data-v="fuel" data-n="20">+20 fuel</button>
+          <button class="btn amb" data-s="rew" data-v="biz" data-n="1">+1 business seat</button>
         </div>
-      </div>
-
-      <h3>Quick fly (${esc(selHouse.name)})</h3>
-      <div class="rew">${routes}</div>
-
-      <h3>Manual rewards (${esc(selHouse.name)})</h3>
-      <div class="rew">
-        <button class="btn amb" data-s="rew" data-v="tk" data-n="1">+1 ticket</button>
-        <button class="btn amb" data-s="rew" data-v="fuel" data-n="20">+20 fuel</button>
-        <button class="btn amb" data-s="rew" data-v="biz" data-n="1">+1 business seat</button>
-      </div>
-    </div>`;
+      </div>`;
+    }
   }
 
   el.innerHTML = `<div class="tw">
     <div class="thd" style="background:#ffb81c">
       <b>${esc(R0.n)}</b>
       <span class="badge ${badgeClass}">${badgeText}</span>
-      <button class="btn ghost" data-s="chg">Change table</button>
+      <div class="rew">
+        ${
+          isTicketControl
+            ? `<button class="btn" data-s="ctrl">${app.staffCtrlOpen ? "Hide Control" : "⚙ Control"}</button>`
+            : ""
+        }
+        <button class="btn ghost" data-s="chg">Change table</button>
+      </div>
     </div>
-    <p class="tloc">Tap an amount to give that house ${esc(R0.lab)}.${
-      app.staffMsg ? ` <span style="color:var(--ok)">${esc(app.staffMsg)}</span>` : ""
-    }</p>
+    <p class="tloc">${
+      isTicketControl
+        ? `Destination: <b style="color:var(--amber)">${esc(G[s.d]?.n || s.d)} (${s.d})</b> · <b id="s-tl">${fmtTime(
+            getTimerLeft(s)
+          )}</b>`
+        : `Tap an amount to give that house ${esc(R0.lab)}.`
+    }${app.staffMsg ? ` <span style="color:var(--ok)">${esc(app.staffMsg)}</span>` : ""}</p>
     ${startBanner}
-    <div class="sgrid">${s.h
-      .map(
-        (x) => `<div class="scard">
-        <div class="sh" style="background:${x.col}">${esc(x.name)}</div>
-        <div class="ss"><span>$${x.money}</span><span>Fuel ${x.fuel}</span><span>Tickets ${x.tk}</span><span>Business ${x.biz}</span></div>
-        <div class="sb2">${R0.amts
-          .map((n) => `<button class="btn amb" data-s="give" data-v="${x.id}" data-n="${n}">+${n}</button>`)
-          .join("")}</div>
-      </div>`
-      )
-      .join("")}</div>
     ${controlHtml}
+    <div class="sgrid">${s.h
+      .map((x) => {
+        const flyHtml = isTicketControl
+          ? `<div class="sfly">${
+              x.fly
+                ? `<small>In flight: ${x.fly.from} ✈ ${x.fly.to}</small>`
+                : `<small>Fly from ${x.at}:</small><div class="sfly-btns">${nb(x.at)
+                    .filter((code) => code !== x.prev)
+                    .map((code) => {
+                      const isDest = code === s.d;
+                      const dis = !s.started || s.paused || x.tk < 1 || x.fuel < 1;
+                      return `<button class="btn ${isDest ? "dest-btn" : ""}" data-s="fly" data-h="${x.id}" data-v="${code}" ${
+                        dis ? "disabled" : ""
+                      }>${isDest ? "★ " : ""}${code} (${cost(x.at, code)})</button>`;
+                    })
+                    .join("")}</div>`
+            }</div>`
+          : "";
+        return `<div class="scard">
+          <div class="sh" style="background:${x.col}"><span>${esc(x.name)}</span><span style="font-size:13px">${
+            x.fly ? `✈ ${x.fly.to}` : `At ${x.at}`
+          } · Pax ${x.pax}</span></div>
+          <div class="ss"><span>$${x.money}</span><span>Fuel ${x.fuel}</span><span>Tickets ${x.tk}</span><span>Business ${x.biz}</span></div>
+          <div class="sb2">${R0.amts
+            .map((n) => `<button class="btn amb" data-s="give" data-v="${x.id}" data-n="${n}">+${n}</button>`)
+            .join("")}</div>
+          ${flyHtml}
+        </div>`;
+      })
+      .join("")}</div>
   </div>`;
 }
 
@@ -895,6 +914,9 @@ document.addEventListener("pointerdown", (e) => {
     renderStaff();
   } else if (a === "give") {
     send({ type: "grant", house: Number(v), kind: app.staffRole, amount: Number(n) });
+  } else if (a === "ctrl") {
+    app.staffCtrlOpen = !app.staffCtrlOpen;
+    renderStaff();
   } else if (a === "sel") {
     app.sel = Number(v);
     renderStaff();
@@ -903,7 +925,8 @@ document.addEventListener("pointerdown", (e) => {
   } else if (a === "board" || a === "off") {
     send({ type: a, house: app.sel });
   } else if (a === "fly") {
-    send({ type: "fly", house: app.sel, to: v });
+    const hId = t.dataset.h !== undefined ? Number(t.dataset.h) : app.sel;
+    send({ type: "fly", house: hId, to: v });
   } else if (a === "newm") {
     send({ type: "newMission" });
   } else if (a === "start") {

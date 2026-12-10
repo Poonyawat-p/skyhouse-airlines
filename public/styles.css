@@ -283,8 +283,9 @@ body.lobby .hud {
 .staff main, .staff #ov { display: none !important; }
 #staffp { display: none; }
 .staff #staffp { display: block; }
+.staff .tw { max-width: 960px; }
 .staff-ctrl {
-  margin-top: 18px;
+  margin-bottom: 14px;
   background: #06152e;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -304,12 +305,17 @@ body.lobby .hud {
   margin-bottom: 10px;
 }
 .staff-head-meta b { color: var(--amber); font-size: 18px; }
-.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-.scard { background: var(--sea); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.scard .sh { padding: 8px 12px; font-weight: 800; color: #0b1b33; }
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.scard { background: var(--sea); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.scard .sh { padding: 8px 12px; font-weight: 800; color: #0b1b33; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .scard .ss { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
-.scard .sb2 { display: flex; gap: 8px; padding: 0 12px 12px; }
-.scard .sb2 .btn { flex: 1; padding: 16px 0; font-size: 20px; }
+.scard .sb2 { display: flex; gap: 8px; padding: 0 12px 10px; }
+.scard .sb2 .btn { flex: 1; padding: 12px 0; font-size: 18px; }
+.scard .sfly { padding: 8px 12px 12px; border-top: 1px dashed #1d3d6c; display: flex; flex-direction: column; gap: 6px; }
+.scard .sfly small { color: var(--mute); font-size: 12px; font-weight: 600; }
+.scard .sfly-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.scard .sfly-btns .btn { padding: 7px 10px; font-size: 13px; background: var(--sea2); border: 1px solid var(--line); }
+.scard .sfly-btns .btn.dest-btn { border-color: var(--amber); color: var(--amber); }
 
 .pass { background: var(--cloud); color: #0b2447; border-radius: 12px; position: relative; overflow: hidden; }
 .pass .hd { padding: 10px 14px; color: #0b1b33; font-weight: 800; display: flex; justify-content: space-between; }
