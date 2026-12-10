@@ -1,0 +1,104 @@
+export const AP = [
+  ["LAX", "Los Angeles", 240, 298],
+  ["MEX", "Mexico City", 314, 360],
+  ["JFK", "New York", 413, 269],
+  ["BOG", "Bogotá", 412, 418],
+  ["GIG", "Rio de Janeiro", 532, 527],
+  ["REK", "Reykjavik", 615, 145],
+  ["LHR", "London", 700, 216],
+  ["CAI", "Cairo", 821, 316],
+  ["NBO", "Nairobi", 843, 441],
+  ["JNB", "Johannesburg", 810, 540],
+  ["LOS", "Lagos", 713, 411],
+  ["DXB", "Dubai", 915, 336],
+  ["DEL", "Delhi", 1000, 322],
+  ["BKK", "Bangkok", 1091, 383],
+  ["PEK", "Beijing", 1153, 272],
+  ["TYO", "Tokyo", 1243, 291],
+  ["SYD", "Sydney", 1288, 573],
+  ["PER", "Perth", 1151, 565],
+  ["ANC", "Anchorage", 117, 162],
+  ["HNL", "Honolulu", 86, 352],
+  ["SCL", "Santiago", 425, 571],
+  ["GRL", "Nuuk", 499, 144],
+  ["SVO", "Moscow", 846, 193],
+  ["DRW", "Darwin", 1209, 485],
+  ["AKL", "Auckland", 1380, 587],
+  ["OVB", "Novosibirsk", 1022, 197],
+  ["YKS", "Yakutsk", 1204, 158],
+  ["PPT", "Tahiti", 118, 505],
+].map(([c, n, x, y]) => ({ c, n, x, y }));
+
+export const G = Object.fromEntries(AP.map((a) => [a.c, a]));
+
+export const E = [
+  ["LAX", "MEX"], ["LAX", "JFK"], ["MEX", "JFK"], ["MEX", "BOG"], ["JFK", "BOG"],
+  ["JFK", "REK"], ["JFK", "LHR"], ["REK", "LHR"], ["LHR", "LOS"], ["LHR", "CAI"],
+  ["LOS", "JNB"], ["CAI", "NBO"], ["CAI", "DXB"], ["NBO", "JNB"], ["NBO", "DXB"],
+  ["BOG", "GIG"], ["GIG", "LOS"], ["GIG", "JNB"], ["DXB", "DEL"], ["DEL", "BKK"],
+  ["DEL", "PEK"], ["BKK", "PEK"], ["BKK", "PER"], ["PEK", "TYO"], ["TYO", "SYD"],
+  ["PER", "SYD"], ["JNB", "PER"], ["ANC", "LAX"], ["ANC", "HNL"], ["HNL", "PPT"],
+  ["HNL", "LAX"], ["SCL", "GIG"], ["SCL", "BOG"], ["GRL", "REK"], ["GRL", "JFK"],
+  ["SVO", "CAI"], ["SVO", "LHR"], ["DRW", "PER"], ["DRW", "SYD"], ["AKL", "SYD"],
+  ["AKL", "TYO"], ["OVB", "DEL"], ["OVB", "PEK"], ["YKS", "PEK"], ["YKS", "TYO"],
+  ["PPT", "HNL"], ["PPT", "LAX"],
+];
+
+export const COL = ["#ff5a5f", "#ffb020", "#3ddc97", "#4cc9f0", "#b388ff", "#ff7ab6"];
+export const STARTS = ["BKK", "LAX", "LHR", "SYD", "JNB", "GIG"];
+
+export const FARE = 100;
+export const BIZ = 250;
+export const MAXF = 100;
+export const DEFAULT_DUR = 300;
+export const FLIGHT_MS = 1600;
+export const CLASH_MS = 7000;
+export const COOLDOWN_MS = 8000;
+
+export const ROLES = {
+  tk: { n: "Ticket table", lab: "tickets", amts: [1, 2, 3] },
+  fuel: { n: "Fuel table", lab: "fuel", amts: [20] },
+  biz: { n: "Upgrade table", lab: "business seats", amts: [1, 2, 3] },
+};
+
+export function nb(c) {
+  return E.filter((e) => e[0] === c || e[1] === c).map((e) => (e[0] === c ? e[1] : e[0]));
+}
+
+export function cost(a, b) {
+  return Math.max(5, Math.round(Math.hypot(G[a].x - G[b].x, G[a].y - G[b].y) / 14));
+}
+
+export function ctrl(a, b) {
+  const p = G[a];
+  const q = G[b];
+  return {
+    x: (p.x + q.x) / 2 - (q.y - p.y) * 0.14,
+    y: (p.y + q.y) / 2 + (q.x - p.x) * 0.14,
+  };
+}
+
+export function bez(a, b, t) {
+  const p = G[a];
+  const q = G[b];
+  const c = ctrl(a, b);
+  const u = 1 - t;
+  return {
+    x: u * u * p.x + 2 * u * t * c.x + t * t * q.x,
+    y: u * u * p.y + 2 * u * t * c.y + t * t * q.y,
+    h:
+      (Math.atan2(
+        2 * u * (c.y - p.y) + 2 * t * (q.y - c.y),
+        2 * u * (c.x - p.x) + 2 * t * (q.x - c.x)
+      ) *
+        180) /
+      Math.PI,
+  };
+}
+
+export function fl(a, b, t) {
+  const forward = E.some((e) => e[0] === a && e[1] === b);
+  if (forward) return bez(a, b, t);
+  const r = bez(b, a, 1 - t);
+  return { x: r.x, y: r.y, h: r.h + 180 };
+}
