@@ -422,11 +422,30 @@ function getTimerLeft(s) {
   return Math.max(0, s.dur - (serverNow() - s.t0) / 1000);
 }
 
+let lastCdDigit = null;
+function renderCountdown() {
+  if (role !== "host") return;
+  const cdEl = $("#cd-ov");
+  const s = app.state;
+  if (!s || s.started || !s.countdownEnd) {
+    cdEl.hidden = true;
+    lastCdDigit = null;
+    return;
+  }
+  const rem = Math.max(1, Math.min(3, Math.ceil((s.countdownEnd - serverNow()) / 1000)));
+  cdEl.hidden = false;
+  if (rem !== lastCdDigit) {
+    lastCdDigit = rem;
+    cdEl.innerHTML = `<div class="cd-sub">Cleared for Takeoff</div><div class="cd-stage"><div class="cd-ring"></div><div class="cd-num">${rem}</div></div>`;
+  }
+}
+
 function renderHost() {
   const s = app.state;
   const started = Boolean(s?.started);
   document.body.classList.toggle("lobby", !started);
   document.body.classList.toggle("live-map", started);
+  renderCountdown();
   if (!s || !started) {
     $("#ov").hidden = true;
     return;
@@ -524,18 +543,19 @@ function renderTeam() {
   if (!s.started) {
     mw.style.display = "none";
     app.localClashKey = "";
-    const waitKey = `wait:${app.myHouse}:${app.conn}`;
+    const cdSec = s.countdownEnd ? Math.max(1, Math.ceil((s.countdownEnd - serverNow()) / 1000)) : 0;
+    const waitKey = `wait:${app.myHouse}:${app.conn}:${cdSec}`;
     if (app.lastTeamKey !== waitKey) {
       app.lastTeamKey = waitKey;
       el.innerHTML = `<div class="tw">
         <div class="thd" style="background:${H.col}">
           <b>${esc(H.name)}</b>
           <span class="badge ${app.conn === "open" ? "warn" : "off"}">${
-            app.conn === "open" ? "Waiting to start" : "Reconnecting..."
+            app.conn === "open" ? (cdSec ? `Starting in ${cdSec}...` : "Waiting to start") : "Reconnecting..."
           }</span>
           <button class="btn ghost" data-t="chg">Change</button>
         </div>
-        <p class="tloc">Waiting for Staff to start the game...</p>
+        <p class="tloc">${cdSec ? `Takeoff in ${cdSec}...` : "Waiting for Staff to start the game..."}</p>
       </div>`;
     }
     return;
@@ -683,6 +703,7 @@ function renderStaff() {
     m: app.staffMsg,
     c: app.conn,
     started: s.started,
+    cd: Boolean(s.countdownEnd),
     ctrlOpen: isTicketControl ? app.staffCtrlOpen : false,
     h: s.h,
     sel: isTicketControl ? app.sel : 0,
@@ -702,8 +723,10 @@ function renderStaff() {
   if (isTicketControl) {
     if (!s.started) {
       startBanner = `<div class="staff-head-meta">
-        <span>Game is waiting on blank map</span>
-        <button class="btn amb" data-s="start">Start game</button>
+        <span>${s.countdownEnd ? "Starting countdown..." : "Game is waiting on blank map"}</span>
+        <button class="btn amb" data-s="start" ${s.countdownEnd ? "disabled" : ""}>${
+          s.countdownEnd ? "Starting..." : "Start game"
+        }</button>
       </div>`;
     }
     if (app.staffCtrlOpen) {
@@ -721,7 +744,9 @@ function renderStaff() {
           ${
             s.started
               ? `<button class="btn" data-s="pause">${s.paused ? "Resume" : "Pause"}</button>`
-              : `<button class="btn amb" data-s="start">Start game</button>`
+              : `<button class="btn amb" data-s="start" ${s.countdownEnd ? "disabled" : ""}>${
+                s.countdownEnd ? "Starting..." : "Start game"
+              }</button>`
           }
           <button class="btn danger" data-s="reset">Reset game</button>
           <button class="btn ghost" data-s="copy-play">Copy #play link</button>
@@ -964,7 +989,13 @@ requestAnimationFrame(animLoop);
 // Smooth lightweight timer tick (no DOM rebuild)
 setInterval(() => {
   const s = app.state;
-  if (!s || !s.started || s.paused) return;
+  if (!s) return;
+  if (!s.started && s.countdownEnd) {
+    if (role === "host") renderCountdown();
+    else if (role === "team") renderTeam();
+    return;
+  }
+  if (!s.started || s.paused) return;
   const left = getTimerLeft(s);
   if (role === "host") {
     const tl = $("#tl");
@@ -985,7 +1016,7 @@ setInterval(() => {
     const stl = $("#s-tl");
     if (stl) stl.textContent = fmtTime(left);
   }
-}, 250);
+}, 100);
 
 async function ensurePin() {
   if (role === "team") return "";

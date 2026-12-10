@@ -9,6 +9,7 @@ describe("Skyhouse game engine", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
     S.dest = "PEK";
     const h = S.houses[0]; // starts at BKK
     h.at = "BKK";
@@ -32,6 +33,7 @@ describe("Skyhouse game engine", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
     S.dest = "PEK";
     const h = S.houses[0];
     h.at = "BKK";
@@ -65,6 +67,7 @@ describe("Skyhouse game engine", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
     S.dest = "SYD";
 
     // House 0 parked at DEL with 6 onboard pax
@@ -105,6 +108,7 @@ describe("Skyhouse game engine", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
     S.dest = "SYD";
     S.houses[0].at = "DEL";
     S.houses[1].at = "DEL";
@@ -124,16 +128,17 @@ describe("Skyhouse game engine", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
     expect(applyAction(S, "team", { type: "grant", house: 0, kind: "tk", amount: 5 }).ok).toBe(false);
     expect(applyAction(S, "team", { type: "reset" }).ok).toBe(false);
 
-    applyAction(S, "staff", { type: "pause" }, t0 + 1000);
+    applyAction(S, "staff", { type: "pause" }, t0 + 4000);
     expect(S.paused).toBe(true);
     expect(applyAction(S, "team", { type: "tap", house: 0 }).ok).toBe(false);
 
-    applyAction(S, "staff", { type: "resume" }, t0 + 6000);
+    applyAction(S, "staff", { type: "resume" }, t0 + 9000);
     expect(S.paused).toBe(false);
-    const snap = packState(S, t0 + 6000);
+    const snap = packState(S, t0 + 9000);
     expect(snap.tl).toBe(S.dur - 1);
   });
 
@@ -141,6 +146,7 @@ describe("Skyhouse game engine", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
     S.dest = "CAI";
     S.houses[0].at = "CAI";
     S.houses[0].fresh = true;
@@ -153,7 +159,7 @@ describe("Skyhouse game engine", () => {
     expect(S.clash).toBeNull();
   });
 
-  it("stays idle before start and resets back to unstarted state", () => {
+  it("runs 3-second countdown before starting and resets back to unstarted state", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
     expect(S.started).toBe(false);
@@ -162,11 +168,18 @@ describe("Skyhouse game engine", () => {
     expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 5000).ok).toBe(false);
 
     expect(applyAction(S, "staff", { type: "start" }, t0 + 6000).ok).toBe(true);
-    expect(S.started).toBe(true);
-    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 6100).ok).toBe(true);
-
-    expect(applyAction(S, "staff", { type: "reset" }, t0 + 7000).ok).toBe(true);
     expect(S.started).toBe(false);
+    expect(S.countdownEnd).toBe(t0 + 9000);
+    expect(advanceGame(S, t0 + 8000, zeroRng)).toBe(false);
+
+    expect(advanceGame(S, t0 + 9000, zeroRng)).toBe(true);
+    expect(S.started).toBe(true);
+    expect(S.countdownEnd).toBeNull();
+    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 9100).ok).toBe(true);
+
+    expect(applyAction(S, "staff", { type: "reset" }, t0 + 10_000).ok).toBe(true);
+    expect(S.started).toBe(false);
+    expect(S.countdownEnd).toBeNull();
     expect(S.houses[0].tk).toBe(0);
   });
 });

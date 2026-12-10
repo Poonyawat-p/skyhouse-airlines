@@ -68,7 +68,7 @@ export class GameRoom extends DurableObject {
   }
 
   async scheduleNextAlarm(now) {
-    if (!this.state.started || this.state.paused || this.ctx.getWebSockets().length === 0) {
+    if ((!this.state.started && !this.state.countdownEnd) || this.state.paused || this.ctx.getWebSockets().length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
     }

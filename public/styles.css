@@ -379,6 +379,57 @@ body.lobby .hud {
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 90; background: #06152e; border: 1px solid var(--amber); color: var(--cloud); padding: 10px 16px; border-radius: 999px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .toast[hidden] { display: none; }
 
+.cd-ov {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: radial-gradient(circle, rgba(9, 31, 66, .2) 0%, rgba(5, 16, 36, .62) 100%);
+}
+.cd-ov[hidden] { display: none; }
+.cd-sub {
+  font-size: clamp(16px, 2vw, 28px);
+  font-weight: 800;
+  letter-spacing: .28em;
+  text-transform: uppercase;
+  color: var(--cloud);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .65);
+}
+.cd-stage { position: relative; display: grid; place-items: center; }
+.cd-ring {
+  position: absolute;
+  width: clamp(220px, 34vw, 430px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 5px solid rgba(255, 184, 28, .85);
+  box-shadow: 0 0 60px rgba(255, 184, 28, .45), inset 0 0 40px rgba(76, 201, 240, .25);
+  animation: cdRing .98s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+.cd-num {
+  font-size: clamp(150px, 28vw, 320px);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 42px rgba(255, 184, 28, .8), 0 0 120px rgba(76, 201, 240, .55);
+  animation: cdPop .98s cubic-bezier(.2, 1, .3, 1) forwards;
+}
+@keyframes cdPop {
+  0% { transform: scale(2.2); opacity: 0; filter: blur(8px); }
+  24% { transform: scale(.94); opacity: 1; filter: blur(0); }
+  50% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(.86); opacity: .25; }
+}
+@keyframes cdRing {
+  0% { transform: scale(.35); opacity: .95; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
 @keyframes ramL { from { transform: translateX(-3vw); } to { transform: translateX(4vw); } }
 @keyframes ramR { from { transform: translateX(3vw); } to { transform: translateX(-4vw); } }
 @keyframes pul { from { transform: scale(.9) rotate(-6deg); } to { transform: scale(1.12) rotate(6deg); } }

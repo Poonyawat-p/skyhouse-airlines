@@ -51,6 +51,7 @@ export function createInitialState(now = Date.now(), rng = Math.random) {
   const S = {
     v: 1,
     started: false,
+    countdownEnd: null,
     dur: DEFAULT_DUR,
     paused: false,
     pausedAt: null,
@@ -130,7 +131,21 @@ function resolveClash(S) {
 }
 
 export function advanceGame(S, now = Date.now(), rng = Math.random) {
-  if (!S.started || S.paused) return false;
+  if (!S.started) {
+    if (S.countdownEnd && now >= S.countdownEnd) {
+      S.started = true;
+      S.countdownEnd = null;
+      S.paused = false;
+      S.pausedAt = null;
+      S.t0 = now;
+      S.lastTick = now;
+      say(S, `Game started! Fly to ${G[S.dest].n}`);
+      S.v++;
+      return true;
+    }
+    return false;
+  }
+  if (S.paused) return false;
 
   let changed = false;
   const dt = Math.max(0, (now - S.lastTick) / 1000);
@@ -277,13 +292,8 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
   if (role !== "host" && role !== "staff") return { ok: false, error: "Staff/Host access required" };
 
   if (msg.type === "start") {
-    if (!S.started) {
-      S.started = true;
-      S.paused = false;
-      S.pausedAt = null;
-      S.t0 = now;
-      S.lastTick = now;
-      say(S, `Game started! Fly to ${G[S.dest].n}`);
+    if (!S.started && !S.countdownEnd) {
+      S.countdownEnd = now + 3000;
       S.v++;
     }
     return { ok: true };
@@ -382,7 +392,10 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
 }
 
 export function nextEventAt(S, now = Date.now()) {
-  if (!S.started || S.paused) return null;
+  if (!S.started) {
+    return S.countdownEnd ? Math.max(now + 100, S.countdownEnd) : null;
+  }
+  if (S.paused) return null;
   let next = now + 1000;
   const missionEnd = S.t0 + S.dur * 1000;
   if (missionEnd < next) next = missionEnd;
@@ -400,6 +413,7 @@ export function packState(S, now = Date.now()) {
     v: S.v,
     serverNow: now,
     started: Boolean(S.started),
+    countdownEnd: S.countdownEnd || null,
     paused: S.paused,
     dur: S.dur,
     d: S.dest,
