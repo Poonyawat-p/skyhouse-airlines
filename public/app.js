@@ -363,7 +363,15 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
     }
   }
 
-  return { syncStaticState, syncPlanes };
+  function setStarted(started) {
+    const vis = started ? "visible" : "hidden";
+    edgesGroup.setAttribute("visibility", vis);
+    pillsGroup.setAttribute("visibility", vis);
+    nodesGroup.setAttribute("visibility", vis);
+    planesGroup.setAttribute("visibility", vis);
+  }
+
+  return { syncStaticState, syncPlanes, setStarted };
 }
 
 const hostMap =
@@ -403,13 +411,20 @@ function fmtTime(sec) {
 
 function getTimerLeft(s) {
   if (!s) return 0;
-  if (s.paused) return s.tl;
+  if (!s.started || s.paused) return s.tl;
   return Math.max(0, s.dur - (serverNow() - s.t0) / 1000);
 }
 
 function renderHost() {
   const s = app.state;
-  if (!s) return;
+  const started = Boolean(s?.started);
+  hostMap.setStarted(started);
+  $(".fly-banner").hidden = !started;
+  $("#hud").hidden = !started;
+  if (!s || !started) {
+    $("#ov").hidden = true;
+    return;
+  }
   const left = getTimerLeft(s);
 
   $("#dest").textContent = s.d;
@@ -500,6 +515,26 @@ function renderTeam() {
   }
 
   const H = s.h[app.myHouse];
+  if (!s.started) {
+    mw.style.display = "none";
+    app.localClashKey = "";
+    const waitKey = `wait:${app.myHouse}:${app.conn}`;
+    if (app.lastTeamKey !== waitKey) {
+      app.lastTeamKey = waitKey;
+      el.innerHTML = `<div class="tw">
+        <div class="thd" style="background:${H.col}">
+          <b>${esc(H.name)}</b>
+          <span class="badge ${app.conn === "open" ? "warn" : "off"}">${
+            app.conn === "open" ? "Waiting to start" : "Reconnecting..."
+          }</span>
+          <button class="btn ghost" data-t="chg">Change</button>
+        </div>
+        <p class="tloc">Waiting for Staff to start the game...</p>
+      </div>`;
+    }
+    return;
+  }
+
   const c = s.c;
 
   // Full-screen interactive clash tapper
@@ -548,6 +583,7 @@ function renderTeam() {
   // Only rebuild #tbody HTML when structural state changes (not just 1s timer ticks), keeping taps responsive.
   const structKey = JSON.stringify({
     h: app.myHouse,
+    started: s.started,
     d: s.d,
     paused: s.paused,
     conn: app.conn,
@@ -640,6 +676,7 @@ function renderStaff() {
     r: app.staffRole,
     m: app.staffMsg,
     c: app.conn,
+    started: s.started,
     h: s.h,
     sel: isTicketControl ? app.sel : 0,
     d: isTicketControl ? s.d : "",
@@ -650,11 +687,18 @@ function renderStaff() {
   if (key === app.lastStaffKey) return;
   app.lastStaffKey = key;
 
-  const badgeClass = s.paused ? "warn" : app.conn === "open" ? "live" : "off";
-  const badgeText = s.paused ? "PAUSED" : app.conn === "open" ? "Live" : "Reconnecting";
+  const badgeClass = !s.started || s.paused ? "warn" : app.conn === "open" ? "live" : "off";
+  const badgeText = !s.started ? "Waiting" : s.paused ? "PAUSED" : app.conn === "open" ? "Live" : "Reconnecting";
 
+  let startBanner = "";
   let controlHtml = "";
   if (isTicketControl) {
+    if (!s.started) {
+      startBanner = `<div class="staff-head-meta">
+        <span>Game is waiting on blank map</span>
+        <button class="btn amb" data-s="start">Start game</button>
+      </div>`;
+    }
     const routes = selHouse.fly
       ? `<span class="mute">In flight ${selHouse.fly.from} ✈ ${selHouse.fly.to}</span>`
       : nb(selHouse.at)
@@ -662,7 +706,7 @@ function renderStaff() {
           .map(
             (code) =>
               `<button class="btn" data-s="fly" data-v="${code}" ${
-                s.paused || selHouse.tk < 1 || selHouse.fuel < 1 ? "disabled" : ""
+                !s.started || s.paused || selHouse.tk < 1 || selHouse.fuel < 1 ? "disabled" : ""
               }>${code} · fuel ${cost(selHouse.at, code)}</button>`
           )
           .join("");
@@ -678,7 +722,11 @@ function renderStaff() {
         <button class="btn ghost" data-s="newm">Change now</button>
       </div>
       <div class="rew" style="margin-top:10px">
-        <button class="btn" data-s="pause">${s.paused ? "Resume" : "Pause"}</button>
+        ${
+          s.started
+            ? `<button class="btn" data-s="pause">${s.paused ? "Resume" : "Pause"}</button>`
+            : `<button class="btn amb" data-s="start">Start game</button>`
+        }
         <button class="btn danger" data-s="reset">Reset game</button>
         <button class="btn ghost" data-s="copy-play">Copy #play link</button>
         <button class="btn ghost" data-s="copy-staff">Copy #staff link</button>
@@ -706,9 +754,9 @@ function renderStaff() {
         <div class="perf"></div>
         <div class="ft">
           <button class="btn amb" data-s="board" ${
-            selHouse.fly || selHouse.picked || selHouse.at === s.d ? "disabled" : ""
+            !s.started || selHouse.fly || selHouse.picked || selHouse.at === s.d ? "disabled" : ""
           }>Board (${s.p[selHouse.at] ?? 0})</button>
-          <button class="btn ghost" data-s="off" ${selHouse.fly || !selHouse.pax ? "disabled" : ""}>Let off</button>
+          <button class="btn ghost" data-s="off" ${!s.started || selHouse.fly || !selHouse.pax ? "disabled" : ""}>Let off</button>
         </div>
       </div>
 
@@ -733,6 +781,7 @@ function renderStaff() {
     <p class="tloc">Tap an amount to give that house ${esc(R0.lab)}.${
       app.staffMsg ? ` <span style="color:var(--ok)">${esc(app.staffMsg)}</span>` : ""
     }</p>
+    ${startBanner}
     <div class="sgrid">${s.h
       .map(
         (x) => `<div class="scard">
@@ -852,6 +901,8 @@ document.addEventListener("pointerdown", (e) => {
     send({ type: "fly", house: app.sel, to: v });
   } else if (a === "newm") {
     send({ type: "newMission" });
+  } else if (a === "start") {
+    send({ type: "start" });
   } else if (a === "pause") {
     send({ type: app.state?.paused ? "resume" : "pause" });
   } else if (a === "reset") {
@@ -885,7 +936,7 @@ requestAnimationFrame(animLoop);
 // Smooth lightweight timer tick (no DOM rebuild)
 setInterval(() => {
   const s = app.state;
-  if (!s || s.paused) return;
+  if (!s || !s.started || s.paused) return;
   const left = getTimerLeft(s);
   if (role === "host") {
     const tl = $("#tl");

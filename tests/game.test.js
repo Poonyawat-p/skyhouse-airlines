@@ -8,6 +8,7 @@ describe("Skyhouse game engine", () => {
   it("pays FARE and BIZ correctly on arrival at destination", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
+    applyAction(S, "staff", { type: "start" }, t0);
     S.dest = "PEK";
     const h = S.houses[0]; // starts at BKK
     h.at = "BKK";
@@ -30,6 +31,7 @@ describe("Skyhouse game engine", () => {
   it("boots passengers off when fuel drops to 0 on arrival", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
+    applyAction(S, "staff", { type: "start" }, t0);
     S.dest = "PEK";
     const h = S.houses[0];
     h.at = "BKK";
@@ -62,6 +64,7 @@ describe("Skyhouse game engine", () => {
   it("triggers 7s clash pooling onboard+waiting pax and splits by atomic taps", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
+    applyAction(S, "staff", { type: "start" }, t0);
     S.dest = "SYD";
 
     // House 0 parked at DEL with 6 onboard pax
@@ -101,6 +104,7 @@ describe("Skyhouse game engine", () => {
   it("awards 0 passengers when nobody taps during clash", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
+    applyAction(S, "staff", { type: "start" }, t0);
     S.dest = "SYD";
     S.houses[0].at = "DEL";
     S.houses[1].at = "DEL";
@@ -119,6 +123,7 @@ describe("Skyhouse game engine", () => {
   it("enforces role permissions and supports pause/resume", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
+    applyAction(S, "staff", { type: "start" }, t0);
     expect(applyAction(S, "team", { type: "grant", house: 0, kind: "tk", amount: 5 }).ok).toBe(false);
     expect(applyAction(S, "team", { type: "reset" }).ok).toBe(false);
 
@@ -135,6 +140,7 @@ describe("Skyhouse game engine", () => {
   it("does not trigger a phantom clash when destination rotates away from parked planes", () => {
     const t0 = 10_000;
     const S = createInitialState(t0, zeroRng);
+    applyAction(S, "staff", { type: "start" }, t0);
     S.dest = "CAI";
     S.houses[0].at = "CAI";
     S.houses[0].fresh = true;
@@ -145,5 +151,22 @@ describe("Skyhouse game engine", () => {
     expect(S.dest).not.toBe("CAI");
     advanceGame(S, t0 + 1200, () => 0.5);
     expect(S.clash).toBeNull();
+  });
+
+  it("stays idle before start and resets back to unstarted state", () => {
+    const t0 = 10_000;
+    const S = createInitialState(t0, zeroRng);
+    expect(S.started).toBe(false);
+    expect(advanceGame(S, t0 + 5000, zeroRng)).toBe(false);
+    S.houses[0].tk = 1;
+    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 5000).ok).toBe(false);
+
+    expect(applyAction(S, "staff", { type: "start" }, t0 + 6000).ok).toBe(true);
+    expect(S.started).toBe(true);
+    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 6100).ok).toBe(true);
+
+    expect(applyAction(S, "staff", { type: "reset" }, t0 + 7000).ok).toBe(true);
+    expect(S.started).toBe(false);
+    expect(S.houses[0].tk).toBe(0);
   });
 });

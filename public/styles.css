@@ -116,6 +116,7 @@ body { display: flex; flex-direction: column; }
 .fly-banner b { font-size: clamp(25px, 2.5vw, 40px); color: var(--amber); font-weight: 900; letter-spacing: .5px; line-height: 1; }
 .fly-banner .fly-city { font-size: clamp(20px, 2vw, 30px); color: var(--cloud); font-weight: 700; line-height: 1; }
 
+.fly-banner[hidden], .hud[hidden] { display: none; }
 .hud {
   display: flex;
   flex-direction: column;

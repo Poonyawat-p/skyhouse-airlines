@@ -50,6 +50,7 @@ export function createInitialState(now = Date.now(), rng = Math.random) {
 
   const S = {
     v: 1,
+    started: false,
     dur: DEFAULT_DUR,
     paused: false,
     pausedAt: null,
@@ -129,7 +130,7 @@ function resolveClash(S) {
 }
 
 export function advanceGame(S, now = Date.now(), rng = Math.random) {
-  if (S.paused) return false;
+  if (!S.started || S.paused) return false;
 
   let changed = false;
   const dt = Math.max(0, (now - S.lastTick) / 1000);
@@ -245,6 +246,10 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
   if (!msg || typeof msg.type !== "string") return { ok: false, error: "Bad message" };
   const houseId = Number(msg.house);
 
+  if (!S.started && !["start", "reset", "setDur", "newMission", "grant"].includes(msg.type)) {
+    return { ok: false, error: "Game has not started yet" };
+  }
+
   if (S.paused && !["resume", "reset", "setDur"].includes(msg.type)) {
     return { ok: false, error: "Game is paused" };
   }
@@ -271,6 +276,18 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
 
   if (role !== "host" && role !== "staff") return { ok: false, error: "Staff/Host access required" };
 
+  if (msg.type === "start") {
+    if (!S.started) {
+      S.started = true;
+      S.paused = false;
+      S.pausedAt = null;
+      S.t0 = now;
+      S.lastTick = now;
+      say(S, `Game started! Fly to ${G[S.dest].n}`);
+      S.v++;
+    }
+    return { ok: true };
+  }
   if (msg.type === "newMission") {
     newMission(S, now, rng);
     return { ok: true };
@@ -365,7 +382,7 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
 }
 
 export function nextEventAt(S, now = Date.now()) {
-  if (S.paused) return null;
+  if (!S.started || S.paused) return null;
   let next = now + 1000;
   const missionEnd = S.t0 + S.dur * 1000;
   if (missionEnd < next) next = missionEnd;
@@ -382,11 +399,12 @@ export function packState(S, now = Date.now()) {
   return {
     v: S.v,
     serverNow: now,
+    started: Boolean(S.started),
     paused: S.paused,
     dur: S.dur,
     d: S.dest,
     t0: S.t0,
-    tl: Math.max(0, Math.round(S.dur - (effNow - S.t0) / 1000)),
+    tl: S.started ? Math.max(0, Math.round(S.dur - (effNow - S.t0) / 1000)) : S.dur,
     p: Object.fromEntries(AP.map((a) => [a.c, Math.floor(S.pool[a.c])])),
     h: S.houses.map((h) => ({
       id: h.id,

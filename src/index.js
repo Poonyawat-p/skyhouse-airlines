@@ -50,6 +50,7 @@ export class GameRoom extends DurableObject {
       const rows = this.ctx.storage.sql.exec("SELECT json FROM room_state WHERE id = 1").toArray();
       if (rows.length > 0) {
         this.state = JSON.parse(rows[0].json);
+        if (this.state.started === undefined) this.state.started = false;
       } else {
         const now = Date.now();
         this.state = createInitialState(now);
@@ -67,7 +68,7 @@ export class GameRoom extends DurableObject {
   }
 
   async scheduleNextAlarm(now) {
-    if (this.state.paused || this.ctx.getWebSockets().length === 0) {
+    if (!this.state.started || this.state.paused || this.ctx.getWebSockets().length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
