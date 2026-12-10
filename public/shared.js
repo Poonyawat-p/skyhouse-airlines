@@ -56,10 +56,15 @@ export const CLASH_MS = 7000;
 export const COOLDOWN_MS = 8000;
 
 export const ROLES = {
-  tk: { n: "Ticket table", lab: "tickets", amts: [1, 2, 3] },
+  tk: { n: "Ticket table", lab: "tickets", amts: [1] },
   fuel: { n: "Fuel table", lab: "fuel", amts: [20] },
-  biz: { n: "Upgrade table", lab: "business seats", amts: [1, 2, 3] },
+  biz: { n: "Upgrade table", lab: "business seats", amts: [1] },
 };
+
+export function calcFuelFromTimer(elapsedSec) {
+  const err = Math.abs(elapsedSec - 10);
+  return Math.max(0, Math.min(20, Math.round(20 - err * 2)));
+}
 
 export function nb(c) {
   return E.filter((e) => e[0] === c || e[1] === c).map((e) => (e[0] === c ? e[1] : e[0]));

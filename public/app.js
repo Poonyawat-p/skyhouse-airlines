@@ -1,4 +1,4 @@
-import { AP, BIZ, COL, E, G, ROLES, bez, cost, ctrl, fl, nb } from "./shared.js";
+import { AP, BIZ, COL, E, G, ROLES, bez, calcFuelFromTimer, cost, ctrl, fl, nb } from "./shared.js";
 import { IC, WORLD_PATH } from "./mapdata.js";
 import { playCountdown, playLaunchSequence, unlockAudio } from "./sfx.js";
 
@@ -28,6 +28,7 @@ const app = {
   staffRole: null,
   staffCtrlOpen: false,
   staffMsg: "",
+  fuelGame: { house: 0, running: false, t0: 0, last: null },
   teamErr: "",
   conn: "connecting",
   clockOffset: 0,
@@ -704,6 +705,8 @@ function renderStaff() {
   }
   const R0 = ROLES[app.staffRole];
   const isTicketControl = app.staffRole === "tk";
+  const isFuelGame = app.staffRole === "fuel";
+  if (isFuelGame && app.fuelGame.running) return;
   const selHouse = s.h[app.sel];
   const key = JSON.stringify({
     r: app.staffRole,
@@ -712,6 +715,7 @@ function renderStaff() {
     started: s.started,
     cd: Boolean(s.countdownEnd),
     ctrlOpen: isTicketControl ? app.staffCtrlOpen : false,
+    fg: isFuelGame ? app.fuelGame : null,
     h: s.h,
     sel: isTicketControl ? app.sel : 0,
     d: isTicketControl ? s.d : "",
@@ -798,6 +802,34 @@ function renderStaff() {
     }
   }
 
+  let fuelGameHtml = "";
+  if (isFuelGame) {
+    const fg = app.fuelGame;
+    const fHouse = s.h[fg.house];
+    const lastHtml = fg.last
+      ? `<div class="fuel-res">${esc(s.h[fg.last.house]?.name)} stopped at <b>${fg.last.sec.toFixed(
+          2
+        )}s</b> → <b>+${fg.last.fuel} fuel</b></div>`
+      : "";
+    fuelGameHtml = `<div class="fuel-game">
+      <h3>10-Second Blind Timer (Target: 10.00s = +20 fuel)</h3>
+      <div class="tabs">${s.h
+        .map(
+          (x) =>
+            `<button class="tab ${x.id === fg.house ? "on" : ""}" style="color:${x.col}" data-s="fhouse" data-v="${
+              x.id
+            }" ${fg.running ? "disabled" : ""}>${esc(x.name)}</button>`
+        )
+        .join("")}</div>
+      ${
+        fg.running
+          ? `<div class="fuel-blind">⏱️ RUNNING (HIDDEN) — ${esc(fHouse.name)}</div>
+             <button class="btn danger fuel-stop" data-s="fstop">STOP!</button>`
+          : `${lastHtml}<button class="btn amb fuel-stop" data-s="fstart">Start 10s Timer (${esc(fHouse.name)})</button>`
+      }
+    </div>`;
+  }
+
   el.innerHTML = `<div class="tw">
     <div class="thd" style="background:#ffb81c">
       <b>${esc(R0.n)}</b>
@@ -820,6 +852,7 @@ function renderStaff() {
     }${app.staffMsg ? ` <span style="color:var(--ok)">${esc(app.staffMsg)}</span>` : ""}</p>
     ${startBanner}
     ${controlHtml}
+    ${fuelGameHtml}
     <div class="sgrid">${s.h
       .map((x) => {
         const flyHtml = isTicketControl
@@ -967,11 +1000,38 @@ document.addEventListener("pointerdown", (e) => {
     send({ type: app.state?.paused ? "resume" : "pause" });
   } else if (a === "reset") {
     if (confirm("Reset the entire game?")) send({ type: "reset" });
+  } else if (a === "fhouse") {
+    app.fuelGame.house = Number(v);
+    app.fuelGame.last = null;
+    renderStaff();
+  } else if (a === "fstart") {
+    app.fuelGame.running = true;
+    app.fuelGame.t0 = performance.now();
+    app.fuelGame.last = null;
+    renderStaff();
+  } else if (a === "fstop") {
+    if (!app.fuelGame.running) return;
+    const sec = (performance.now() - app.fuelGame.t0) / 1000;
+    const fuel = calcFuelFromTimer(sec);
+    const house = app.fuelGame.house;
+    app.fuelGame.running = false;
+    app.fuelGame.last = { house, sec, fuel };
+    if (fuel > 0) send({ type: "grant", house, kind: "fuel", amount: fuel });
+    else app.staffMsg = `Stopped at ${sec.toFixed(2)}s (+0 fuel)`;
+    renderStaff();
   } else if (a === "copy-play" || a === "copy-staff") {
     const hash = a === "copy-play" ? "#play" : "#staff";
     const link = `${location.origin}${location.pathname}${location.search}${hash}`;
     navigator.clipboard?.writeText(link).then(() => showToast(`Copied ${hash} link`));
   }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (role !== "staff" || app.staffRole !== "fuel" || e.code !== "Space" || e.repeat) return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName)) return;
+  e.preventDefault();
+  const btn = document.querySelector(`[data-s="${app.fuelGame.running ? "fstop" : "fstart"}"]`);
+  if (btn) btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
 });
 
 document.addEventListener("change", (e) => {

@@ -120,7 +120,8 @@ body.lobby .map-live { opacity: 0; pointer-events: none; transition: none; }
 .fly-banner {
   position: absolute;
   top: 12px;
-  left: 14px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 15;
   pointer-events: none;
   display: flex;
@@ -128,13 +129,13 @@ body.lobby .map-live { opacity: 0; pointer-events: none; transition: none; }
   gap: 9px;
   flex-wrap: wrap;
   padding: 7px 14px;
-  border-radius: 11px;
-  background: rgba(6, 21, 46, .78);
-  border: 1px solid rgba(255, 184, 28, .45);
+  border-radius: 9px;
+  background: rgba(6, 21, 46, .58);
+  border: 1px solid rgba(255, 184, 28, .35);
   backdrop-filter: blur(4px);
   transition: opacity 1.1s cubic-bezier(.42, 0, 1, 1) .35s, transform 1.4s cubic-bezier(.42, 0, 1, 1) .15s;
 }
-body.lobby .fly-banner { opacity: 0; transform: translateY(-10px) scale(.95); transition: none; }
+body.lobby .fly-banner { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(.95); transition: none; }
 .fly-banner .fly-lbl { font-size: clamp(14px, 1.35vw, 20px); color: var(--mute); font-weight: 600; }
 .fly-banner b { font-size: clamp(25px, 2.5vw, 40px); color: var(--amber); font-weight: 900; letter-spacing: .5px; line-height: 1; }
 .fly-banner .fly-city { font-size: clamp(20px, 2vw, 30px); color: var(--cloud); font-weight: 700; line-height: 1; }
@@ -316,6 +317,38 @@ body.lobby .hud {
 .scard .sfly-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .scard .sfly-btns .btn { padding: 7px 10px; font-size: 13px; background: var(--sea2); border: 1px solid var(--line); }
 .scard .sfly-btns .btn.dest-btn { border-color: var(--amber); color: var(--amber); }
+
+.fuel-game {
+  margin-bottom: 14px;
+  background: #06152e;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  text-align: center;
+}
+.fuel-game h3 { margin: 0 0 10px; font-size: 15px; color: var(--mute); font-weight: 600; }
+.fuel-game .tabs { justify-content: center; margin-bottom: 14px; }
+.fuel-blind {
+  padding: 18px 12px;
+  border-radius: 12px;
+  background: rgba(15, 52, 102, .6);
+  border: 1px dashed var(--amber);
+  margin-bottom: 14px;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--amber);
+  letter-spacing: .5px;
+}
+.fuel-stop { width: 100%; padding: 24px; font-size: 28px; border-radius: 12px; }
+.fuel-res {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--sea);
+  border: 1px solid var(--line);
+  font-size: 18px;
+}
+.fuel-res b { color: var(--amber); font-size: 24px; }
 
 .pass { background: var(--cloud); color: #0b2447; border-radius: 12px; position: relative; overflow: hidden; }
 .pass .hd { padding: 10px 14px; color: #0b1b33; font-weight: 800; display: flex; justify-content: space-between; }

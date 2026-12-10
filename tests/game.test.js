@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BIZ, CLASH_MS, FARE, FLIGHT_MS, MAXF, cost } from "../public/shared.js";
+import { BIZ, CLASH_MS, FARE, FLIGHT_MS, MAXF, calcFuelFromTimer, cost } from "../public/shared.js";
 import { advanceGame, applyAction, createInitialState, packState } from "../src/game.js";
 
 const zeroRng = () => 0;
@@ -181,5 +181,14 @@ describe("Skyhouse game engine", () => {
     expect(S.started).toBe(false);
     expect(S.countdownEnd).toBeNull();
     expect(S.houses[0].tk).toBe(0);
+  });
+
+  it("calculates fuel reward from 10-second blind timer accurately", () => {
+    expect(calcFuelFromTimer(10)).toBe(20);
+    expect(calcFuelFromTimer(6)).toBe(12);
+    expect(calcFuelFromTimer(14)).toBe(12);
+    expect(calcFuelFromTimer(8.5)).toBe(17);
+    expect(calcFuelFromTimer(0)).toBe(0);
+    expect(calcFuelFromTimer(20)).toBe(0);
   });
 });
