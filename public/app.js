@@ -1,5 +1,6 @@
 import { AP, BIZ, COL, E, G, ROLES, bez, cost, ctrl, fl, nb } from "./shared.js";
 import { IC, WORLD_PATH } from "./mapdata.js";
+import { playCountdown, playLaunchSequence, unlockAudio } from "./sfx.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PLANE_PATH =
@@ -423,6 +424,7 @@ function getTimerLeft(s) {
 }
 
 let lastCdDigit = null;
+let prevStarted = null;
 function renderCountdown() {
   if (role !== "host") return;
   const cdEl = $("#cd-ov");
@@ -437,6 +439,7 @@ function renderCountdown() {
   if (rem !== lastCdDigit) {
     lastCdDigit = rem;
     cdEl.innerHTML = `<div class="cd-sub">Cleared for Takeoff</div><div class="cd-stage"><div class="cd-ring"></div><div class="cd-num">${rem}</div></div>`;
+    playCountdown(rem);
   }
 }
 
@@ -445,6 +448,10 @@ function renderHost() {
   const started = Boolean(s?.started);
   document.body.classList.toggle("lobby", !started);
   document.body.classList.toggle("live-map", started);
+  if (s) {
+    if (prevStarted === false && started) playLaunchSequence();
+    prevStarted = started;
+  }
   renderCountdown();
   if (!s || !started) {
     $("#ov").hidden = true;
@@ -1105,6 +1112,19 @@ async function connect() {
     setTimeout(connect, app.reconnectMs);
     app.reconnectMs = Math.min(5000, app.reconnectMs * 1.5);
   });
+}
+
+if (role === "host") {
+  const armBtn = $("#snd-arm");
+  const tryUnlock = async () => {
+    const ok = await unlockAudio();
+    if (armBtn) armBtn.hidden = ok;
+  };
+  unlockAudio().then((ok) => {
+    if (armBtn) armBtn.hidden = ok;
+  });
+  addEventListener("pointerdown", tryUnlock, { passive: true });
+  addEventListener("keydown", tryUnlock, { passive: true });
 }
 
 render();

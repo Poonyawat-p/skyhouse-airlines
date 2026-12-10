@@ -379,6 +379,22 @@ body.lobby .hud {
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 90; background: #06152e; border: 1px solid var(--amber); color: var(--cloud); padding: 10px 16px; border-radius: 999px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .toast[hidden] { display: none; }
 
+.snd-arm {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 70;
+  border: 1px solid rgba(255, 184, 28, .45);
+  background: rgba(6, 21, 46, .82);
+  color: var(--amber);
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+.snd-arm[hidden] { display: none; }
+
 .cd-ov {
   position: fixed;
   inset: 0;
