@@ -856,7 +856,8 @@ function renderStaff() {
   const isFuelGame = app.staffRole === "fuel";
   if (
     ["ev-text", "ev-skill", "s-dur", "spawn-rate", "spawn-wait"].includes(document.activeElement?.id) ||
-    document.activeElement?.id?.startsWith("biz-")
+    document.activeElement?.id?.startsWith("biz-") ||
+    document.activeElement?.id?.startsWith("cap-")
   ) {
     return;
   }
@@ -1037,6 +1038,22 @@ function renderStaff() {
           )
           .join("")}</div>
 
+        <h3>Initial / Max Pax per House</h3>
+        <div class="biz-grid">${s.h
+          .map(
+            (x) => `<div class="biz-item">
+              <span style="display:flex;align-items:center;font-weight:700"><span class="hbadge" style="background:${x.col}">${
+                x.id + 1
+              }</span>H${x.id + 1}</span>
+              <div class="biz-ctrl">
+                <button class="btn ghost" data-s="cap-step" data-h="${x.id}" data-v="-1">-</button>
+                <input id="cap-${x.id}" type="number" min="1" max="500" value="${x.maxPax ?? MAX_PAX}" data-h="${x.id}">
+                <button class="btn amb" data-s="cap-step" data-h="${x.id}" data-v="1">+</button>
+              </div>
+            </div>`
+          )
+          .join("")}</div>
+
         <h3>Control house</h3>
         <div class="tabs">${s.h
           .map(
@@ -1089,7 +1106,7 @@ function renderStaff() {
         )}s</b> → <b>+${fg.last.fuel} fuel</b></div>`
       : "";
     fuelGameHtml = `<div class="fuel-game">
-      <h3>10-Second Blind Timer (Target: 10.00s = +20 fuel)</h3>
+      <h3>10-Second Blind Timer (&le; 10.00s = up to +20 fuel, &gt; 10.00s = 0)</h3>
       <div class="tabs">${s.h
         .map(
           (x) =>
@@ -1335,6 +1352,10 @@ document.addEventListener("pointerdown", (e) => {
     const hId = Number(t.dataset.h);
     const cur = app.state?.h[hId]?.biz || 0;
     send({ type: "setBiz", house: hId, amount: Math.max(0, cur + Number(v)) });
+  } else if (a === "cap-step") {
+    const hId = Number(t.dataset.h);
+    const cur = app.state?.h[hId]?.maxPax ?? MAX_PAX;
+    send({ type: "setMaxPax", house: hId, amount: Math.max(1, cur + Number(v)) });
   } else if (a === "newm") {
     send({ type: "newMission" });
   } else if (a === "start") {
@@ -1412,6 +1433,9 @@ document.addEventListener("change", (e) => {
   } else if (e.target?.id?.startsWith("biz-")) {
     const hId = Number(e.target.dataset.h);
     send({ type: "setBiz", house: hId, amount: Math.max(0, Math.floor(Number(e.target.value) || 0)) });
+  } else if (e.target?.id?.startsWith("cap-")) {
+    const hId = Number(e.target.dataset.h);
+    send({ type: "setMaxPax", house: hId, amount: Math.max(1, Math.floor(Number(e.target.value) || MAX_PAX)) });
   }
 });
 

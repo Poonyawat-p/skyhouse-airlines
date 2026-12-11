@@ -223,6 +223,7 @@ describe("Skyhouse game engine", () => {
     advanceGame(S, t0 + 3000, zeroRng);
     expect(applyAction(S, "team", { type: "grant", house: 0, kind: "tk", amount: 5 }).ok).toBe(false);
     expect(applyAction(S, "team", { type: "setBiz", house: 0, amount: 5 }).ok).toBe(false);
+    expect(applyAction(S, "team", { type: "setMaxPax", house: 0, amount: 50 }).ok).toBe(false);
     expect(applyAction(S, "team", { type: "reset" }).ok).toBe(false);
 
     applyAction(S, "staff", { type: "pause" }, t0 + 4000);
@@ -276,13 +277,28 @@ describe("Skyhouse game engine", () => {
     expect(S.houses[0].tk).toBe(0);
   });
 
-  it("calculates fuel reward from 10-second blind timer accurately", () => {
+  it("calculates fuel reward from 10-second blind timer accurately (0 if > 10s)", () => {
     expect(calcFuelFromTimer(10)).toBe(20);
     expect(calcFuelFromTimer(6)).toBe(12);
-    expect(calcFuelFromTimer(14)).toBe(12);
     expect(calcFuelFromTimer(8.5)).toBe(17);
     expect(calcFuelFromTimer(0)).toBe(0);
+    expect(calcFuelFromTimer(10.01)).toBe(0);
+    expect(calcFuelFromTimer(14)).toBe(0);
     expect(calcFuelFromTimer(20)).toBe(0);
+  });
+
+  it("allows setting initial maxPax per house before starting Round 1", () => {
+    const t0 = 10_000;
+    const S = createInitialState(t0, zeroRng, { sessionId: "s1" });
+    expect(applyAction(S, "staff", { type: "setMaxPax", house: 0, amount: 55 }, t0).ok).toBe(true);
+    expect(applyAction(S, "staff", { type: "setMaxPax", house: 1, amount: 30 }, t0).ok).toBe(true);
+    expect(S.houses[0].maxPax).toBe(55);
+    expect(S.houses[1].maxPax).toBe(30);
+
+    applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
+    expect(S.houses[0].maxPax).toBe(55);
+    expect(S.houses[1].maxPax).toBe(30);
   });
 
   it("enforces MAX_TK = 1 ticket cap and initial 80/100 fuel", () => {

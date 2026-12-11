@@ -419,11 +419,11 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
   if (!msg || typeof msg.type !== "string") return { ok: false, error: "Bad message" };
   const houseId = Number(msg.house);
 
-  if (!S.started && !["start", "reset", "setDur", "setBiz", "setSpawn", "newMission", "grant", "grantSkill", "skillEvent"].includes(msg.type)) {
+  if (!S.started && !["start", "reset", "setDur", "setBiz", "setMaxPax", "setSpawn", "newMission", "grant", "grantSkill", "skillEvent"].includes(msg.type)) {
     return { ok: false, error: "Game has not started yet" };
   }
 
-  if (S.paused && !["resume", "reset", "setDur", "setBiz", "setSpawn", "skillEvent"].includes(msg.type)) {
+  if (S.paused && !["resume", "reset", "setDur", "setBiz", "setMaxPax", "setSpawn", "skillEvent"].includes(msg.type)) {
     return { ok: false, error: "Game is paused" };
   }
 
@@ -513,6 +513,15 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
     say(S, `${h.name} Business Class set to ${amt} seats for this round`);
     S.v++;
     return { ok: true, ack: `${h.name}: ${amt} Business Class seats` };
+  }
+  if (msg.type === "setMaxPax") {
+    const h = S.houses[houseId];
+    if (!h) return { ok: false, error: "Invalid house" };
+    const amt = Math.max(1, Math.min(500, Math.floor(Number(msg.amount) || MAX_PAX)));
+    h.maxPax = amt;
+    say(S, `${h.name} Max Pax set to ${amt}`);
+    S.v++;
+    return { ok: true, ack: `${h.name}: Max Pax ${amt}` };
   }
   if (msg.type === "setSpawn") {
     if (msg.rateScale !== undefined) {

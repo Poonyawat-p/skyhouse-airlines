@@ -107,8 +107,10 @@ export const ROLES = {
 };
 
 export function calcFuelFromTimer(elapsedSec) {
-  const err = Math.abs(elapsedSec - 10);
-  return Math.max(0, Math.min(20, Math.round(20 - err * 2)));
+  if (!Number.isFinite(elapsedSec) || elapsedSec < 0 || Math.round(elapsedSec * 100) > 1000) {
+    return 0;
+  }
+  return Math.max(0, Math.min(20, Math.round(elapsedSec * 2)));
 }
 
 export function nb(c) {
