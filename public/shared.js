@@ -48,17 +48,55 @@ export const COL = ["#ff5a5f", "#ffb020", "#3ddc97", "#4cc9f0", "#b388ff", "#ff7
 export const STARTS = ["BKK", "LAX", "LHR", "SYD", "JNB", "GIG"];
 
 export const FARE = 100;
-export const BIZ = 250;
 export const MAXF = 100;
+export const MAX_PAX = 40;
+export const MAX_TK = 1;
 export const DEFAULT_DUR = 300;
 export const FLIGHT_MS = 1600;
 export const CLASH_MS = 7000;
 export const COOLDOWN_MS = 8000;
 
+export const SESSIONS = [
+  { id: "demo", label: "Demo", day: 0, isDemo: true, hasSkills: true, prevSession: null },
+  { id: "s1", label: "Session 1", day: 1, isDemo: false, hasSkills: false, prevSession: null },
+  { id: "s2", label: "Session 2", day: 1, isDemo: false, hasSkills: false, prevSession: "s1" },
+  { id: "s3", label: "Session 3", day: 2, isDemo: false, hasSkills: true, prevSession: "s2" },
+  { id: "s4", label: "Session 4", day: 2, isDemo: false, hasSkills: true, prevSession: "s3" },
+  { id: "s5", label: "Session 5", day: 3, isDemo: false, hasSkills: false, prevSession: "s4" },
+  { id: "s6", label: "Session 6", day: 3, isDemo: false, hasSkills: false, prevSession: "s5" },
+];
+
+export const SESSION_MAP = Object.fromEntries(SESSIONS.map((s) => [s.id, s]));
+
+export function getSessionMeta(id) {
+  return SESSION_MAP[id] || SESSIONS[0];
+}
+
+export const SKILLS = {
+  warp: {
+    id: "warp",
+    name: "Skywarp Express",
+    icon: "⚡",
+    desc: "Warp straight to the Target Landmark (0 fuel, 0 ticket) and deliver passengers immediately.",
+  },
+  hijack: {
+    id: "hijack",
+    name: "Skyjack Bomb",
+    icon: "💣",
+    desc: "Detonate at a shared airport or during a Clash to steal all rival passengers (up to max capacity).",
+  },
+  trap: {
+    id: "trap",
+    name: "Phantom Snare",
+    icon: "🕸️",
+    desc: "Hide an invisible trap at the Target Landmark. The next rival to land loses 50% of passengers.",
+  },
+};
+
 export const ROLES = {
   tk: { n: "Ticket table", lab: "tickets", amts: [1] },
   fuel: { n: "Fuel table", lab: "fuel", amts: [20] },
-  biz: { n: "Upgrade table", lab: "business seats", amts: [1] },
+  cap: { n: "Upgrade table", lab: "max passengers", amts: [1] },
 };
 
 export function calcFuelFromTimer(elapsedSec) {

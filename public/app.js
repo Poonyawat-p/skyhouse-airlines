@@ -1,4 +1,22 @@
-import { AP, BIZ, COL, E, G, ROLES, bez, calcFuelFromTimer, cost, ctrl, fl, nb } from "./shared.js";
+import {
+  AP,
+  COL,
+  E,
+  G,
+  MAXF,
+  MAX_PAX,
+  MAX_TK,
+  ROLES,
+  SESSIONS,
+  SKILLS,
+  bez,
+  calcFuelFromTimer,
+  cost,
+  ctrl,
+  fl,
+  getSessionMeta,
+  nb,
+} from "./shared.js";
 import { IC, WORLD_PATH } from "./mapdata.js";
 import { playCountdown, playLaunchSequence, unlockAudio } from "./sfx.js";
 
@@ -27,8 +45,12 @@ const app = {
   myHouse: null,
   staffRole: null,
   staffCtrlOpen: false,
+  staffSkillsOpen: false,
+  skillHouse: 0,
+  skillEvSelect: "warp",
+  skillEvText: "",
   staffMsg: "",
-  fuelGame: { house: 0, running: false, t0: 0, last: null },
+  fuelGame: { house: 0, phase: "idle", t0: 0, last: null },
   teamErr: "",
   conn: "connecting",
   clockOffset: 0,
@@ -44,7 +66,8 @@ const app = {
 try {
   const savedH = localStorage.getItem("skh");
   if (savedH !== null && savedH !== "") app.myHouse = Number(savedH);
-  const savedR = localStorage.getItem("skr");
+  let savedR = localStorage.getItem("skr");
+  if (savedR === "biz") savedR = "cap";
   if (savedR && ROLES[savedR]) app.staffRole = savedR;
 } catch {
   // Ignore storage errors
@@ -296,7 +319,7 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
     const s = app.state;
     const sel = s.h[app.sel];
     const isDest = code === s.d;
-    const can = !sel.fly && sel.prev !== code && nb(sel.at).includes(code);
+    const can = !sel.fly && nb(sel.at).includes(code);
     const fuelTxt = can ? ` · fuel ${cost(sel.at, code)}` : "";
     tip.innerHTML = `<b>${esc(G[code].n)}</b> (${code}) · ${
       isDest ? "DESTINATION" : `${s.p[code] ?? 0} waiting`
@@ -321,7 +344,7 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
 
   function syncStaticState(s, focusHouseId) {
     const active = s.h[focusHouseId];
-    const go = active && !active.fly ? nb(active.at).filter((c) => c !== active.prev) : [];
+    const go = active && !active.fly ? nb(active.at) : [];
     const destAp = G[s.d];
     if (destAp) {
       pulse.setAttribute("cx", String(destAp.x));
@@ -393,7 +416,11 @@ const hostMap =
         },
         onAirportClick: (code) => {
           const h = app.state?.h[app.sel];
-          if (!h || h.fly || h.prev === code || !nb(h.at).includes(code)) return;
+          if (!h || h.fly || !nb(h.at).includes(code)) return;
+          if (h.fuel < cost(h.at, code)) {
+            showToast(`Not enough fuel (need ${cost(h.at, code)})`);
+            return;
+          }
           send({ type: "fly", house: app.sel, to: code });
         },
       })
@@ -403,13 +430,6 @@ const teamMap =
   role === "team"
     ? createMapRenderer($("#tmapsvg"), {
         interactiveTip: false,
-        onAirportClick: (code) => {
-          if (app.myHouse === null || !app.state) return;
-          const h = app.state.h[app.myHouse];
-          if (!h || h.fly || h.prev === code || !nb(h.at).includes(code)) return;
-          app.teamErr = "";
-          send({ type: "fly", house: app.myHouse, to: code });
-        },
       })
     : null;
 
@@ -456,9 +476,17 @@ function renderHost() {
   renderCountdown();
   if (!s || !started) {
     $("#ov").hidden = true;
+    renderHostSkillEvent(s);
     return;
   }
   const left = getTimerLeft(s);
+  const sessMeta = getSessionMeta(s.sid);
+  const sb = $("#sess-badge");
+  if (sb) {
+    sb.hidden = false;
+    sb.className = `badge ${sessMeta.isDemo ? "warn" : "live"}`;
+    sb.textContent = sessMeta.label;
+  }
 
   $("#dest").textContent = s.d;
   $("#destn").textContent = G[s.d]?.n || "";
@@ -469,18 +497,17 @@ function renderHost() {
   hostMap.syncStaticState(s, app.sel);
   hostMap.syncPlanes(s, app.sel, s.paused ? s.t0 + (s.dur - s.tl) * 1000 : serverNow());
 
-  $("#lb").innerHTML = `<table class="sb"><tr><th>House</th><th>Money</th><th>Pax</th><th>Fuel</th><th>Biz</th></tr>${[...s.h]
+  $("#lb").innerHTML = `<table class="sb"><tr><th>House</th><th>Money</th><th>Pax</th><th>Fuel</th></tr>${[...s.h]
     .sort((a, b) => b.money - a.money)
     .map(
       (x) =>
         `<tr class="${x.id === app.sel ? "sel-row" : ""}" data-a="sel" data-v="${x.id}" style="cursor:pointer">
           <td><span class="dot" style="background:${x.col}"></span>${esc(x.name)}</td>
           <td class="m">$${x.money}</td>
-          <td><b>${x.pax}</b></td>
+          <td><b>${x.pax}/${x.maxPax ?? MAX_PAX}</b></td>
           <td><div class="fb"><i style="width:${Math.min(100, x.fuel)}%;background:${
             x.fuel < 25 ? "#ff6b5e" : "#46d9a0"
           }"></i></div>${x.fuel}</td>
-          <td>${x.biz}</td>
         </tr>`
     )
     .join("")}</table>`;
@@ -488,6 +515,32 @@ function renderHost() {
   $("#hlog").innerHTML = s.lg.map((l) => `<div>${esc(l)}</div>`).join("");
 
   renderHostOverlay(s);
+  renderHostSkillEvent(s);
+}
+
+function renderHostSkillEvent(s) {
+  const el = $("#skill-ev");
+  if (!el) return;
+  const ev = s?.ev;
+  const def = ev ? SKILLS[ev.skill] : null;
+  if (!s || s.c || !ev || !def) {
+    el.hidden = true;
+    el.dataset.k = "";
+    return;
+  }
+  const key = `${ev.skill}:${ev.text}`;
+  el.hidden = false;
+  if (el.dataset.k !== key) {
+    el.dataset.k = key;
+    el.innerHTML = `<div class="skill-ev-frame">
+      <div class="skill-ev-inner">
+        <div class="skill-ev-badge">✨ Special Skill Event ✨</div>
+        <div class="skill-ev-reward">${def.icon} ${esc(def.name)}</div>
+        <div class="skill-ev-text">${esc(ev.text)}</div>
+        <div class="skill-ev-sub">Complete this special challenge to unlock the skill on your team screen</div>
+      </div>
+    </div>`;
+  }
 }
 
 function renderHostOverlay(s) {
@@ -574,8 +627,10 @@ function renderTeam() {
   // Full-screen interactive clash tapper
   if (c && c.i.includes(app.myHouse)) {
     mw.style.display = "none";
-    if (app.localClashKey !== c.k) {
-      app.localClashKey = c.k;
+    const hasHijack = Array.isArray(H.skills) && H.skills.includes("hijack");
+    const clashViewKey = `${c.k}:${hasHijack ? 1 : 0}`;
+    if (app.localClashKey !== clashViewKey) {
+      app.localClashKey = clashViewKey;
       app.localTaps = c.taps[app.myHouse] ?? 0;
       el.innerHTML = `<div class="tclash" style="--c:${H.col}">
         <h2>Clash at ${esc(G[c.at].n)}!</h2>
@@ -585,6 +640,11 @@ function renderTeam() {
           <svg viewBox="-60 -42 120 84"><path d="${PLANE_PATH}" fill="${H.col}" stroke="#06152e" stroke-width="3" stroke-linejoin="round"/></svg>
           <b id="tcnt">${app.localTaps}</b>
         </button>
+        ${
+          hasHijack
+            ? `<button class="skill-clash-btn" data-t="use-skill" data-v="hijack">💣 Use Skyjack Bomb (Steal All)</button>`
+            : ""
+        }
       </div>`;
     } else {
       app.localTaps = Math.max(app.localTaps, c.taps[app.myHouse] ?? 0);
@@ -597,7 +657,7 @@ function renderTeam() {
         s.paused ? Math.ceil(c.t / 1000) : Math.max(0, Math.ceil((c.end - serverNow()) / 1000))
       );
     }
-    app.lastTeamKey = "clash:" + c.k;
+    app.lastTeamKey = "clash:" + clashViewKey;
     return;
   }
 
@@ -614,15 +674,19 @@ function renderTeam() {
     mw.scrollTop = ((34.5 + p.y * 0.9) * svgW) / 1400 - mw.clientHeight / 2;
   }
 
+  const coParked = !H.fly && H.at !== s.d && s.h.some((x) => x.id !== H.id && !x.fly && x.at === H.at);
+
   // Only rebuild #tbody HTML when structural state changes (not just 1s timer ticks), keeping taps responsive.
   const structKey = JSON.stringify({
     h: app.myHouse,
+    sid: s.sid,
     started: s.started,
     d: s.d,
     paused: s.paused,
     conn: app.conn,
     err: app.teamErr,
     H,
+    coParked,
     wait: s.p[H.at],
     ranks: s.h.map((x) => [x.id, x.money]),
     lg: s.lg,
@@ -632,21 +696,39 @@ function renderTeam() {
     app.lastTeamKey = structKey;
     const flActive = Boolean(H.fly);
     const rank = [...s.h].sort((a, b) => b.money - a.money);
-    const routes = flActive
-      ? `<div class="tloc">In the air to ${esc(G[H.fly.to].n)}...</div>`
-      : nb(H.at)
-          .filter((code) => code !== H.prev)
-          .map((code) => {
-            const disabled = s.paused || H.tk < 1 || H.fuel < 1;
-            const isDest = code === s.d;
-            return `<button class="btn ${isDest ? "dest-btn" : ""}" data-t="fly" data-v="${code}" ${
-              disabled ? "disabled" : ""
-            }>${esc(G[code].n)}${isDest ? " (destination)" : ""} <span>fuel ${cost(H.at, code)}</span></button>`;
-          })
-          .join("");
 
     const badgeClass = s.paused ? "warn" : app.conn === "open" ? "live" : "off";
     const badgeText = s.paused ? "PAUSED" : app.conn === "open" ? "Live" : "Reconnecting...";
+
+    const mySkills = Array.isArray(H.skills) ? H.skills : [];
+    const skillsHtml =
+      mySkills.length > 0
+        ? `<div class="tskill-card">
+            <h3>✨ Skill Available</h3>
+            ${mySkills
+              .map((skId) => {
+                const def = SKILLS[skId];
+                if (!def) return "";
+                let disabled = s.paused;
+                let note = def.desc;
+                if (skId === "warp" && (H.fly || H.at === s.d)) {
+                  disabled = true;
+                  note = H.at === s.d ? "Already at Target Landmark" : "Wait for landing first";
+                } else if (skId === "hijack" && !coParked) {
+                  disabled = true;
+                  note = "Requires sharing a non-target airport with another plane (or during Clash)";
+                }
+                return `<div class="tskill-item">
+                  <div class="sk-info">
+                    <div class="sk-name">${def.icon} ${esc(def.name)}</div>
+                    <div class="sk-desc">${esc(note)}</div>
+                  </div>
+                  <button class="btn amb" data-t="use-skill" data-v="${skId}" ${disabled ? "disabled" : ""}>Use</button>
+                </div>`;
+              })
+              .join("")}
+          </div>`
+        : "";
 
     el.innerHTML = `<div class="tw">
       <div class="thd" style="background:${H.col}">
@@ -659,30 +741,35 @@ function renderTeam() {
         <span class="tm-r" id="t-tl">${fmtTime(getTimerLeft(s))}</span>
       </div>
       <div class="tgrid">
-        <div><small>Money</small><b>$${H.money}</b></div>
-        <div><small>Passengers</small><b>${H.pax}</b><small>${H.biz} business</small></div>
-        <div><small>Fuel</small><b>${H.fuel}</b></div>
-        <div><small>Tickets</small><b>${H.tk}</b></div>
+        <div><small>Money</small><b>&#3647;${H.money}</b></div>
+        <div><small>Passenger</small><b>${H.pax} <span class="cap">/ ${H.maxPax ?? MAX_PAX}</span></b></div>
+        <div><small>Fuel</small><b>${H.fuel} <span class="cap">/${MAXF}</span></b></div>
+        <div><small>Ticket</small><b>${H.tk} <span class="cap">/${MAX_TK}</span></b></div>
       </div>
-      <div class="tloc">${
-        flActive
-          ? `Flying to ${esc(G[H.fly.to].n)}`
-          : `At ${esc(G[H.at].n)} (${s.p[H.at] ?? 0} waiting)`
-      }</div>
-      <h3>Fly to (tap button or map)</h3>
-      <div class="troutes">${routes}</div>
+      <div class="tpanel">
+        <div class="tloc">${
+          flActive
+            ? `Flying to ${esc(G[H.fly.to].n)}`
+            : `At ${esc(G[H.at].n)} (${s.p[H.at] ?? 0} waiting)`
+        }</div>
+      </div>
+      ${skillsHtml}
       ${app.teamErr ? `<p class="terr">${esc(app.teamErr)}</p>` : ""}
-      <h3>Leaderboard</h3>
-      ${rank
-        .map(
-          (x, k) =>
-            `<div class="row"><span class="dot" style="background:${x.col}"></span><span class="n">${
-              k + 1
-            }. ${esc(x.name)}${x.id === app.myHouse ? " (you)" : ""}</span><span class="m">$${x.money}</span></div>`
-        )
-        .join("")}
-      <h3>Log</h3>
-      <div class="log">${s.lg.map((l) => `<div>${esc(l)}</div>`).join("")}</div>
+      <div class="tpanel">
+        <h3>Leaderboard</h3>
+        ${rank
+          .map(
+            (x, k) =>
+              `<div class="row"><span class="dot" style="background:${x.col}"></span><span class="n">${
+                k + 1
+              }. ${esc(x.name)}${x.id === app.myHouse ? " (you)" : ""}</span><span class="m">$${x.money}</span></div>`
+          )
+          .join("")}
+      </div>
+      <div class="tpanel">
+        <h3>Live Feed</h3>
+        <div class="log">${s.lg.map((l) => `<div>${esc(l)}</div>`).join("")}</div>
+      </div>
     </div>`;
   } else {
     const tl = $("#t-tl");
@@ -706,15 +793,21 @@ function renderStaff() {
   const R0 = ROLES[app.staffRole];
   const isTicketControl = app.staffRole === "tk";
   const isFuelGame = app.staffRole === "fuel";
-  if (isFuelGame && app.fuelGame.running) return;
+  if (["ev-text", "ev-skill", "s-dur"].includes(document.activeElement?.id)) return;
+  const sessMeta = getSessionMeta(s.sid);
   const selHouse = s.h[app.sel];
+  const skHouse = s.h[app.skillHouse] || s.h[0];
   const key = JSON.stringify({
     r: app.staffRole,
+    sid: s.sid,
     m: app.staffMsg,
     c: app.conn,
     started: s.started,
     cd: Boolean(s.countdownEnd),
     ctrlOpen: isTicketControl ? app.staffCtrlOpen : false,
+    skillsOpen: sessMeta.hasSkills ? app.staffSkillsOpen : false,
+    skH: app.skillHouse,
+    ev: s.ev,
     fg: isFuelGame ? app.fuelGame : null,
     h: s.h,
     sel: isTicketControl ? app.sel : 0,
@@ -730,7 +823,65 @@ function renderStaff() {
   const badgeText = !s.started ? "Waiting" : s.paused ? "PAUSED" : app.conn === "open" ? "Live" : "Reconnecting";
 
   let startBanner = "";
+  let skillsHtml = "";
   let controlHtml = "";
+
+  if (sessMeta.hasSkills && app.staffSkillsOpen) {
+    const curSk = Array.isArray(skHouse.skills) ? skHouse.skills : [];
+    skillsHtml = `<div class="staff-ctrl staff-skills-panel">
+      <h3>✨ Session 3–4 Special Skill Event (Main Dashboard)</h3>
+      <div class="tools" style="margin-bottom:8px">
+        <select id="ev-skill" style="flex:1;min-width:180px">
+          ${Object.values(SKILLS)
+            .map(
+              (sk) =>
+                `<option value="${sk.id}" ${app.skillEvSelect === sk.id ? "selected" : ""}>${sk.icon} ${esc(sk.name)}</option>`
+            )
+            .join("")}
+        </select>
+      </div>
+      <textarea id="ev-text" rows="2" style="width:100%;margin-bottom:8px" placeholder="พิมพ์ข้อความเควสพิเศษที่จะแสดงในกรอบสีทองบนหน้า Dashboard หลัก...">${esc(
+        app.skillEvText
+      )}</textarea>
+      <div class="rew" style="margin-bottom:10px">
+        <button class="btn amb" data-s="ev-show">✨ Broadcast Gold Event</button>
+        <button class="btn ghost" data-s="ev-clear" ${!s.ev ? "disabled" : ""}>Close Event</button>
+      </div>
+      ${
+        s.ev && SKILLS[s.ev.skill]
+          ? `<div class="staff-head-meta" style="border-color:rgba(255,184,28,.55);margin-bottom:14px">
+              <span>🟢 Live on Host: <b>${SKILLS[s.ev.skill].icon} ${esc(SKILLS[s.ev.skill].name)}</b> — ${esc(s.ev.text)}</span>
+            </div>`
+          : ""
+      }
+
+      <h3>🎯 Grant Skill to House (#play)</h3>
+      <div class="tabs">${s.h
+        .map(
+          (x) =>
+            `<button class="tab ${x.id === app.skillHouse ? "on" : ""}" style="color:${x.col}" data-s="sk-house" data-v="${
+              x.id
+            }">${esc(x.name)}${x.skills?.length ? ` (${x.skills.length})` : ""}</button>`
+        )
+        .join("")}</div>
+      <p class="mute" style="margin:8px 0;font-size:13px">${esc(skHouse.name)} active skills: ${
+        curSk.length
+          ? curSk.map((id) => `<span class="sk-chip">${SKILLS[id]?.icon || ""} ${esc(SKILLS[id]?.name || id)}</span>`).join("")
+          : "None (hidden on #play)"
+      }</p>
+      <div class="rew">
+        ${Object.values(SKILLS)
+          .map(
+            (sk) =>
+              `<button class="btn amb" data-s="grant-skill" data-v="${sk.id}" ${
+                curSk.includes(sk.id) ? "disabled" : ""
+              }>${sk.icon} + ${esc(sk.name)}</button>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+  }
+
   if (isTicketControl) {
     if (!s.started) {
       startBanner = `<div class="staff-head-meta">
@@ -742,6 +893,19 @@ function renderStaff() {
     }
     if (app.staffCtrlOpen) {
       controlHtml = `<div class="staff-ctrl">
+        <h3>Active Session (Cloudflare D1)</h3>
+        <div class="sess-tabs">${SESSIONS.map(
+          (sess) =>
+            `<button class="sess-tab ${sess.isDemo ? "demo" : ""} ${sess.id === s.sid ? "on" : ""}" data-s="switch-sess" data-v="${
+              sess.id
+            }">${esc(sess.label)}</button>`
+        ).join("")}</div>
+        <p class="mute" style="margin:0 0 10px;font-size:12px">${
+          sessMeta.isDemo
+            ? "Demo mode: Reset freely anytime without password. Skills enabled for testing."
+            : `${sessMeta.label} (Day ${sessMeta.day}): Switching carries Money & Fuel forward and resets Passengers. Reset requires password.`
+        }</p>
+
         <h3>Tower Control</h3>
         <div class="staff-head-meta">
           <span>Fly to <b>${esc(G[s.d]?.n || s.d)}</b> (${s.d})</span>
@@ -759,7 +923,8 @@ function renderStaff() {
                 s.countdownEnd ? "Starting..." : "Start game"
               }</button>`
           }
-          <button class="btn danger" data-s="reset">Reset game</button>
+          <button class="btn ghost" data-s="save-cp">Save Checkpoint</button>
+          <button class="btn danger" data-s="reset">${sessMeta.isDemo ? "Reset Demo" : "Reset (2-Step)"}</button>
           <button class="btn ghost" data-s="copy-play">Copy #play link</button>
           <button class="btn ghost" data-s="copy-staff">Copy #staff link</button>
         </div>
@@ -776,8 +941,8 @@ function renderStaff() {
             selHouse.fly ? `${selHouse.fly.from} ✈ ${selHouse.fly.to}` : `Gate ${selHouse.at}`
           }</span></div>
           <div class="bd">
-            <div><small>Passengers</small><b>${selHouse.pax}</b></div>
-            <div><small>Business seats</small><b>${selHouse.biz} ($${BIZ})</b></div>
+            <div><small>Passengers</small><b>${selHouse.pax}/${selHouse.maxPax ?? MAX_PAX}</b></div>
+            <div><small>Max Capacity</small><b>${selHouse.maxPax ?? MAX_PAX}</b></div>
             <div><small>Fuel</small><b>${selHouse.fuel}</b><div class="bar"><i style="width:${selHouse.fuel}%;background:${
               selHouse.fuel < 25 ? "#ff6b5e" : "#46d9a0"
             }"></i></div></div>
@@ -786,7 +951,9 @@ function renderStaff() {
           <div class="perf"></div>
           <div class="ft">
             <button class="btn amb" data-s="board" ${
-              !s.started || selHouse.fly || selHouse.picked || selHouse.at === s.d ? "disabled" : ""
+              !s.started || selHouse.fly || selHouse.picked || selHouse.at === s.d || selHouse.pax >= (selHouse.maxPax ?? MAX_PAX)
+                ? "disabled"
+                : ""
             }>Board (${s.p[selHouse.at] ?? 0})</button>
             <button class="btn ghost" data-s="off" ${!s.started || selHouse.fly || !selHouse.pax ? "disabled" : ""}>Let off</button>
           </div>
@@ -794,9 +961,9 @@ function renderStaff() {
 
         <h3>Manual rewards (${esc(selHouse.name)})</h3>
         <div class="rew">
-          <button class="btn amb" data-s="rew" data-v="tk" data-n="1">+1 ticket</button>
+          <button class="btn amb" data-s="rew" data-v="tk" data-n="1" ${selHouse.tk >= MAX_TK ? "disabled" : ""}>+1 ticket</button>
           <button class="btn amb" data-s="rew" data-v="fuel" data-n="20">+20 fuel</button>
-          <button class="btn amb" data-s="rew" data-v="biz" data-n="1">+1 business seat</button>
+          <button class="btn amb" data-s="rew" data-v="cap" data-n="1">+1 max pax</button>
         </div>
       </div>`;
     }
@@ -818,23 +985,24 @@ function renderStaff() {
           (x) =>
             `<button class="tab ${x.id === fg.house ? "on" : ""}" style="color:${x.col}" data-s="fhouse" data-v="${
               x.id
-            }" ${fg.running ? "disabled" : ""}>${esc(x.name)}</button>`
+            }" ${fg.phase !== "idle" ? "disabled" : ""}>${esc(x.name)}</button>`
         )
         .join("")}</div>
-      ${
-        fg.running
-          ? `<div class="fuel-blind">⏱️ RUNNING (HIDDEN) — ${esc(fHouse.name)}</div>
-             <button class="btn danger fuel-stop" data-s="fstop">STOP!</button>`
-          : `${lastHtml}<button class="btn amb fuel-stop" data-s="fstart">Start 10s Timer (${esc(fHouse.name)})</button>`
-      }
+      ${lastHtml}<button class="btn amb fuel-stop" data-s="fstart">Play Blind Timer (${esc(fHouse.name)})</button>
     </div>`;
   }
 
   el.innerHTML = `<div class="tw">
     <div class="thd" style="background:#ffb81c">
       <b>${esc(R0.n)}</b>
+      <span class="badge ${sessMeta.isDemo ? "warn" : "live"}">${esc(sessMeta.label)}</span>
       <span class="badge ${badgeClass}">${badgeText}</span>
       <div class="rew">
+        ${
+          sessMeta.hasSkills
+            ? `<button class="btn" data-s="skills-btn">${app.staffSkillsOpen ? "Hide Skills" : "✨ Skills"}</button>`
+            : ""
+        }
         ${
           isTicketControl
             ? `<button class="btn" data-s="ctrl">${app.staffCtrlOpen ? "Hide Control" : "⚙ Control"}</button>`
@@ -851,6 +1019,7 @@ function renderStaff() {
         : `Tap an amount to give that house ${esc(R0.lab)}.`
     }${app.staffMsg ? ` <span style="color:var(--ok)">${esc(app.staffMsg)}</span>` : ""}</p>
     ${startBanner}
+    ${skillsHtml}
     ${controlHtml}
     ${fuelGameHtml}
     <div class="sgrid">${s.h
@@ -860,30 +1029,64 @@ function renderStaff() {
               x.fly
                 ? `<small>In flight: ${x.fly.from} ✈ ${x.fly.to}</small>`
                 : `<small>Fly from ${x.at}:</small><div class="sfly-btns">${nb(x.at)
-                    .filter((code) => code !== x.prev)
                     .map((code) => {
                       const isDest = code === s.d;
-                      const dis = !s.started || s.paused || x.tk < 1 || x.fuel < 1;
+                      const c = cost(x.at, code);
+                      const dis = !s.started || s.paused || x.tk < 1 || x.fuel < c;
                       return `<button class="btn ${isDest ? "dest-btn" : ""}" data-s="fly" data-h="${x.id}" data-v="${code}" ${
                         dis ? "disabled" : ""
-                      }>${isDest ? "★ " : ""}${code} (${cost(x.at, code)})</button>`;
+                      }>${isDest ? "★ " : ""}${code} (${c})</button>`;
                     })
                     .join("")}</div>`
             }</div>`
           : "";
+        const hMax = x.maxPax ?? MAX_PAX;
         return `<div class="scard">
           <div class="sh" style="background:${x.col}"><span>${esc(x.name)}</span><span style="font-size:13px">${
             x.fly ? `✈ ${x.fly.to}` : `At ${x.at}`
-          } · Pax ${x.pax}</span></div>
-          <div class="ss"><span>$${x.money}</span><span>Fuel ${x.fuel}</span><span>Tickets ${x.tk}</span><span>Business ${x.biz}</span></div>
+          } · Pax ${x.pax}/${hMax}</span></div>
+          <div class="ss"><span>$${x.money}</span><span>Fuel ${x.fuel}/${MAXF}</span><span>Tickets ${x.tk}/${MAX_TK}</span><span>Max Pax ${hMax}</span></div>
           <div class="sb2">${R0.amts
-            .map((n) => `<button class="btn amb" data-s="give" data-v="${x.id}" data-n="${n}">+${n}</button>`)
+            .map((n) => {
+              const disGive = (isTicketControl && x.tk >= MAX_TK) || (isFuelGame && x.fuel >= MAXF);
+              return `<button class="btn amb" data-s="give" data-v="${x.id}" data-n="${n}" ${disGive ? "disabled" : ""}>+${n}</button>`;
+            })
             .join("")}</div>
           ${flyHtml}
         </div>`;
       })
       .join("")}</div>
   </div>`;
+  renderFuelOverlay();
+}
+
+function renderFuelOverlay() {
+  const ov = $("#fuel-ov");
+  if (!ov) return;
+  const fg = app.fuelGame;
+  if (role !== "staff" || app.staffRole !== "fuel" || fg.phase === "idle") {
+    ov.hidden = true;
+    ov.dataset.phase = "";
+    ov.innerHTML = "";
+    return;
+  }
+  const key = fg.phase === "result" && fg.last ? `result:${fg.last.sec}:${fg.last.fuel}:${fg.last.house}` : fg.phase;
+  ov.hidden = false;
+  if (ov.dataset.phase === key) return;
+  ov.dataset.phase = key;
+  if (fg.phase === "ready" || fg.phase === "running") {
+    ov.innerHTML = `<button class="fuel-ov-close" data-s="fclose" aria-label="Close">×</button>
+      <button class="fuel-red-btn ${fg.phase === "running" ? "running" : ""}" data-s="fbtn" aria-label="Blind timer button"></button>`;
+  } else if (fg.phase === "result" && fg.last) {
+    const hName = app.state?.h[fg.last.house]?.name || `House ${fg.last.house + 1}`;
+    ov.innerHTML = `<button class="fuel-ov-close" data-s="fclose" aria-label="Close">×</button>
+      <div class="fuel-red-btn done">
+        <div class="fuel-res-time">${fg.last.sec.toFixed(2)}s</div>
+      </div>
+      <div class="fuel-res-gain">+${fg.last.fuel} Fuel</div>
+      <div class="fuel-res-house">${esc(hName)}</div>
+      <button class="btn amb" style="padding:12px 32px;font-size:18px" data-s="fclose">Done</button>`;
+  }
 }
 
 function render() {
@@ -944,15 +1147,16 @@ document.addEventListener("pointerdown", (e) => {
     app.myHouse = null;
     app.lastTeamKey = "";
     renderTeam();
-  } else if (a === "fly") {
-    app.teamErr = "";
-    send({ type: "fly", house: app.myHouse, to: v });
   } else if (a === "tap") {
     if (app.myHouse === null) return;
     app.localTaps++;
     const b = $("#tcnt");
     if (b) b.textContent = String(app.localTaps);
     send({ type: "tap", house: app.myHouse });
+  } else if (a === "use-skill") {
+    if (app.myHouse === null) return;
+    app.teamErr = "";
+    send({ type: "useSkill", house: app.myHouse, skill: v });
   }
 });
 
@@ -976,12 +1180,42 @@ document.addEventListener("pointerdown", (e) => {
   } else if (a === "chg") {
     app.staffRole = null;
     app.staffMsg = "";
+    app.fuelGame.phase = "idle";
+    renderFuelOverlay();
     renderStaff();
   } else if (a === "give") {
     send({ type: "grant", house: Number(v), kind: app.staffRole, amount: Number(n) });
   } else if (a === "ctrl") {
     app.staffCtrlOpen = !app.staffCtrlOpen;
     renderStaff();
+  } else if (a === "skills-btn") {
+    app.staffSkillsOpen = !app.staffSkillsOpen;
+    renderStaff();
+  } else if (a === "sk-house") {
+    app.skillHouse = Number(v);
+    renderStaff();
+  } else if (a === "grant-skill") {
+    send({ type: "grantSkill", house: app.skillHouse, skill: v });
+  } else if (a === "ev-show") {
+    const sk = $("#ev-skill")?.value || app.skillEvSelect;
+    const txt = ($("#ev-text")?.value ?? app.skillEvText).trim();
+    app.skillEvSelect = sk;
+    app.skillEvText = txt;
+    $("#ev-text")?.blur();
+    $("#ev-skill")?.blur();
+    if (!txt) {
+      showToast("Please enter event text first");
+      return;
+    }
+    send({ type: "skillEvent", skill: sk, text: txt });
+  } else if (a === "ev-clear") {
+    $("#ev-text")?.blur();
+    $("#ev-skill")?.blur();
+    send({ type: "skillEvent", clear: true });
+  } else if (a === "switch-sess") {
+    send({ type: "switchSession", sessionId: v });
+  } else if (a === "save-cp") {
+    send({ type: "saveCheckpoint" });
   } else if (a === "sel") {
     app.sel = Number(v);
     renderStaff();
@@ -999,25 +1233,41 @@ document.addEventListener("pointerdown", (e) => {
   } else if (a === "pause") {
     send({ type: app.state?.paused ? "resume" : "pause" });
   } else if (a === "reset") {
-    if (confirm("Reset the entire game?")) send({ type: "reset" });
+    const meta = getSessionMeta(app.state?.sid);
+    if (meta.isDemo) {
+      if (confirm("Reset Demo session?")) send({ type: "reset" });
+    } else {
+      openResetModal();
+    }
   } else if (a === "fhouse") {
     app.fuelGame.house = Number(v);
     app.fuelGame.last = null;
     renderStaff();
   } else if (a === "fstart") {
-    app.fuelGame.running = true;
-    app.fuelGame.t0 = performance.now();
+    app.fuelGame.phase = "ready";
+    app.fuelGame.t0 = 0;
     app.fuelGame.last = null;
+    renderFuelOverlay();
     renderStaff();
-  } else if (a === "fstop") {
-    if (!app.fuelGame.running) return;
-    const sec = (performance.now() - app.fuelGame.t0) / 1000;
-    const fuel = calcFuelFromTimer(sec);
-    const house = app.fuelGame.house;
-    app.fuelGame.running = false;
-    app.fuelGame.last = { house, sec, fuel };
-    if (fuel > 0) send({ type: "grant", house, kind: "fuel", amount: fuel });
-    else app.staffMsg = `Stopped at ${sec.toFixed(2)}s (+0 fuel)`;
+  } else if (a === "fbtn") {
+    if (app.fuelGame.phase === "ready") {
+      app.fuelGame.phase = "running";
+      app.fuelGame.t0 = performance.now();
+      renderFuelOverlay();
+    } else if (app.fuelGame.phase === "running") {
+      const sec = (performance.now() - app.fuelGame.t0) / 1000;
+      const fuel = calcFuelFromTimer(sec);
+      const house = app.fuelGame.house;
+      app.fuelGame.phase = "result";
+      app.fuelGame.last = { house, sec, fuel };
+      if (fuel > 0) send({ type: "grant", house, kind: "fuel", amount: fuel });
+      else app.staffMsg = `Stopped at ${sec.toFixed(2)}s (+0 fuel)`;
+      renderFuelOverlay();
+      renderStaff();
+    }
+  } else if (a === "fclose") {
+    app.fuelGame.phase = "idle";
+    renderFuelOverlay();
     renderStaff();
   } else if (a === "copy-play" || a === "copy-staff") {
     const hash = a === "copy-play" ? "#play" : "#staff";
@@ -1030,15 +1280,62 @@ document.addEventListener("keydown", (e) => {
   if (role !== "staff" || app.staffRole !== "fuel" || e.code !== "Space" || e.repeat) return;
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName)) return;
   e.preventDefault();
-  const btn = document.querySelector(`[data-s="${app.fuelGame.running ? "fstop" : "fstart"}"]`);
+  const phase = app.fuelGame.phase;
+  const sel = phase === "idle" ? '[data-s="fstart"]' : phase === "result" ? '[data-s="fclose"]' : '[data-s="fbtn"]';
+  const btn = document.querySelector(sel);
   if (btn) btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target?.id === "ev-text") app.skillEvText = e.target.value;
 });
 
 document.addEventListener("change", (e) => {
   if (e.target?.id === "s-dur") {
     const dur = Math.max(30, Math.min(3600, Number(e.target.value) || 300));
     send({ type: "setDur", dur });
+  } else if (e.target?.id === "ev-skill") {
+    app.skillEvSelect = e.target.value;
   }
+});
+
+function openResetModal() {
+  const modal = $("#reset-modal");
+  const s = app.state;
+  if (!modal || !s) return;
+  const meta = getSessionMeta(s.sid);
+  const cpSelect = $("#reset-cp");
+  const cps = Array.isArray(s.cp) ? s.cp : [];
+  const prevLabel = meta.prevSession ? `${getSessionMeta(meta.prevSession).label} (Default)` : "Fresh Start (Day 1)";
+  const prevCp = meta.prevSession ? cps.find((c) => c.sessionId === meta.prevSession) : null;
+
+  const opts = [`<option value="${prevCp ? prevCp.id : ""}">Previous: ${esc(prevLabel)}</option>`];
+  for (const cp of cps) {
+    if (prevCp && cp.id === prevCp.id) continue;
+    opts.push(`<option value="${cp.id}">${esc(cp.label)} (${esc(getSessionMeta(cp.sessionId).label)})</option>`);
+  }
+  cpSelect.innerHTML = opts.join("");
+  $("#reset-title").textContent = `Reset ${meta.label}`;
+  $("#reset-err").textContent = "";
+  $("#reset-pin").value = "";
+  modal.querySelector('input[name="rmode"][value="checkpoint"]').checked = true;
+  modal.hidden = false;
+  $("#reset-pin").focus();
+}
+
+$("#reset-cancel")?.addEventListener("click", () => {
+  const modal = $("#reset-modal");
+  if (modal) modal.hidden = true;
+});
+
+$("#reset-form")?.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const modal = $("#reset-modal");
+  const mode = modal.querySelector('input[name="rmode"]:checked')?.value || "checkpoint";
+  const cpId = Number($("#reset-cp")?.value) || 0;
+  const pin = $("#reset-pin")?.value || "";
+  $("#reset-err").textContent = "";
+  send({ type: "reset", mode, checkpointId: cpId, pin });
 });
 
 // Smooth 60fps plane flight interpolation
@@ -1149,6 +1446,8 @@ async function connect() {
       updateConnBadge();
       render();
     } else if (msg.type === "ack") {
+      const rm = $("#reset-modal");
+      if (rm && !rm.hidden) rm.hidden = true;
       if (role === "staff") {
         app.staffMsg = msg.msg;
         renderStaff();
@@ -1156,7 +1455,11 @@ async function connect() {
         showToast(msg.msg);
       }
     } else if (msg.type === "err") {
-      if (role === "team") {
+      const rm = $("#reset-modal");
+      if (rm && !rm.hidden) {
+        const re = $("#reset-err");
+        if (re) re.textContent = msg.error;
+      } else if (role === "team") {
         app.teamErr = msg.error;
         renderTeam();
       } else {

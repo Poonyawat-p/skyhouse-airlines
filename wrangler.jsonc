@@ -1,35 +1,46 @@
 {
-  "name": "skyhouse-airlines",
-  "main": "src/index.js",
-  "compatibility_date": "2026-12-10",
-  "workers_dev": true,
-  "observability": {
-    "enabled": true,
-    "traces": {
-      "enabled": true
-    }
-  },
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "run_worker_first": ["/ws", "/api/*"]
-  },
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "GAME_ROOM",
-        "class_name": "GameRoom"
-      }
-    ]
-  },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["GameRoom"]
-    }
-  ],
-  "vars": {
-    "HOST_PIN": "",
-    "STAFF_PIN": ""
-  }
+	"name": "skyhouse-airlines",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-10",
+	"workers_dev": true,
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true
+		}
+	},
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": [
+			"/ws",
+			"/api/*"
+		]
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "GAME_ROOM",
+				"class_name": "GameRoom"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"GameRoom"
+			]
+		}
+	],
+	"vars": {
+		"HOST_PIN": ""
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "skyhouse-db",
+			"database_id": "dafd7055-b51e-440f-87cf-925444740189"
+		}
+	]
 }
