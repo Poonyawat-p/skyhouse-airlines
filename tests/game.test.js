@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BIZ,
   CLASH_MS,
   FARE,
   FLIGHT_MS,
@@ -10,6 +11,7 @@ import {
   STARTS,
   calcFuelFromTimer,
   cost,
+  fl,
 } from "../public/shared.js";
 import {
   advanceGame,
@@ -71,6 +73,43 @@ describe("Skyhouse game engine", () => {
     expect(applyAction(S, "staff", { type: "fly", house: 0, to: "BKK" }, t0 + 5000).ok).toBe(true);
     advanceGame(S, t0 + 5000 + FLIGHT_MS, zeroRng);
     expect(h.at).toBe("BKK");
+  });
+
+  it("assigns per-round Business Class seats (BIZ=250), adjusts spawn rate/maxWait, and wraps Pacific globe routes", () => {
+    const t0 = 10_000;
+    const S = createInitialState(t0, zeroRng);
+    // Assign 3 Business Class seats to House 0 before starting the round
+    expect(applyAction(S, "staff", { type: "setBiz", house: 0, amount: 3 }, t0).ok).toBe(true);
+    expect(applyAction(S, "staff", { type: "setSpawn", rateScale: 2, maxWait: 12 }, t0).ok).toBe(true);
+    expect(S.houses[0].biz).toBe(3);
+
+    applyAction(S, "staff", { type: "start" }, t0);
+    advanceGame(S, t0 + 3000, zeroRng);
+    S.dest = "PEK";
+    S.houses[0].at = "BKK";
+    S.houses[0].tk = 1;
+    S.houses[0].fuel = 80;
+    S.houses[0].pax = 10;
+
+    // Team (#play) can now choose destination and fly
+    expect(applyAction(S, "team", { type: "fly", house: 0, to: "PEK" }, t0 + 3100).ok).toBe(true);
+    advanceGame(S, t0 + 3100 + FLIGHT_MS, zeroRng);
+    expect(S.houses[0].money).toBe(3 * BIZ + 7 * FARE);
+
+    // Spawn respects maxWait = 12
+    advanceGame(S, t0 + 120_000, zeroRng);
+    expect(S.pool.HNL).toBeLessThanOrEqual(12);
+    expect(S.pool.HNL).toBeGreaterThanOrEqual(10);
+
+    // Pacific wrap-around routes (PPT <-> AKL, HNL <-> TYO, ANC <-> YKS)
+    expect(cost("PPT", "AKL")).toBeLessThan(15);
+    const mid = fl("PPT", "AKL", 0.5);
+    expect(mid.x).toBeGreaterThanOrEqual(0);
+    expect(mid.x).toBeLessThan(1400);
+
+    // Reset clears per-round Business Class back to 0
+    applyAction(S, "staff", { type: "reset" }, t0 + 700_000);
+    expect(S.houses[0].biz).toBe(0);
   });
 
   it("blocks flight when fuel < route cost and allows exact fuel", () => {
@@ -182,10 +221,8 @@ describe("Skyhouse game engine", () => {
     const S = createInitialState(t0, zeroRng);
     applyAction(S, "staff", { type: "start" }, t0);
     advanceGame(S, t0 + 3000, zeroRng);
-    S.houses[0].tk = 1;
-    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 3100).ok).toBe(false);
-    S.houses[0].tk = 0;
     expect(applyAction(S, "team", { type: "grant", house: 0, kind: "tk", amount: 5 }).ok).toBe(false);
+    expect(applyAction(S, "team", { type: "setBiz", house: 0, amount: 5 }).ok).toBe(false);
     expect(applyAction(S, "team", { type: "reset" }).ok).toBe(false);
 
     applyAction(S, "staff", { type: "pause" }, t0 + 4000);
@@ -231,8 +268,7 @@ describe("Skyhouse game engine", () => {
     expect(advanceGame(S, t0 + 9000, zeroRng)).toBe(true);
     expect(S.started).toBe(true);
     expect(S.countdownEnd).toBeNull();
-    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 9100).ok).toBe(false);
-    expect(applyAction(S, "staff", { type: "fly", house: 0, to: "DEL" }, t0 + 9100).ok).toBe(true);
+    expect(applyAction(S, "team", { type: "fly", house: 0, to: "DEL" }, t0 + 9100).ok).toBe(true);
 
     expect(applyAction(S, "staff", { type: "reset" }, t0 + 10_000).ok).toBe(true);
     expect(S.started).toBe(false);

@@ -1,5 +1,6 @@
 import {
   AP,
+  BIZ,
   COL,
   E,
   G,
@@ -15,6 +16,7 @@ import {
   ctrl,
   fl,
   getSessionMeta,
+  isWrap,
   nb,
 } from "./shared.js";
 import { IC, WORLD_PATH } from "./mapdata.js";
@@ -105,13 +107,20 @@ function svgEl(tag, attrs = {}) {
 // Persistent SVG renderer: builds world map once, updates only dynamic attributes.
 function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlaneClick }) {
   svg.innerHTML = "";
+  const clipId = `clip-${svg.id || Math.random().toString(36).slice(2, 7)}`;
+  const defs = svgEl("defs");
+  const cp = svgEl("clipPath", { id: clipId });
+  cp.append(svgEl("rect", { x: 0, y: 0, width: 1400, height: 691 }));
+  defs.append(cp);
+
   const stage = svgEl("g", { transform: "translate(52 34.5) scale(0.9)" });
-  const edgesGroup = svgEl("g", { class: "map-live" });
+  const edgesGroup = svgEl("g", { class: "map-live", "clip-path": `url(#${clipId})` });
   const landmarksGroup = svgEl("g", { class: "map-landmarks" });
   const nodesGroup = svgEl("g");
   const planesGroup = svgEl("g", { class: "map-live" });
 
   stage.append(
+    defs,
     svgEl("path", {
       d: WORLD_PATH,
       fill: "#1d4d8c",
@@ -149,11 +158,23 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
   }
 
   for (const [a, b] of E) {
-    const c = ctrl(a, b);
-    const pa = G[a];
-    const pb = G[b];
+    const wrap = isWrap(a, b);
+    let d;
+    if (wrap) {
+      const pa = G[a];
+      const pb = G[b];
+      const left = pa.x < pb.x ? pa : pb;
+      const right = pa.x < pb.x ? pb : pa;
+      const c1 = ctrl(left.c, right.c);
+      d = `M${left.x} ${left.y}Q${c1.x} ${c1.y} ${right.x - 1400} ${right.y} M${right.x} ${right.y}Q${c1.x + 1400} ${c1.y} ${left.x + 1400} ${left.y}`;
+    } else {
+      const c = ctrl(a, b);
+      const pa = G[a];
+      const pb = G[b];
+      d = `M${pa.x} ${pa.y}Q${c.x} ${c.y} ${pb.x} ${pb.y}`;
+    }
     const line = svgEl("path", {
-      d: `M${pa.x} ${pa.y}Q${c.x} ${c.y} ${pb.x} ${pb.y}`,
+      d,
       fill: "none",
       stroke: "#7fa6dc",
       "stroke-width": "2",
@@ -163,10 +184,12 @@ function createMapRenderer(svg, { interactiveTip = false, onAirportClick, onPlan
     });
 
     // Pick curve position furthest from airport circles/labels and other cost pills.
-    let m = bez(a, b, 0.5);
+    const tList = wrap ? [0.12, 0.88, 0.16, 0.84, 0.22, 0.78] : [0.5, 0.4, 0.6, 0.32, 0.68, 0.24, 0.76];
+    let m = bez(a, b, tList[0]);
     let bestScore = -Infinity;
-    for (const t of [0.5, 0.4, 0.6, 0.32, 0.68, 0.24, 0.76]) {
+    for (const t of tList) {
       const cand = bez(a, b, t);
+      if (cand.x < 26 || cand.x > 1374) continue;
       const score = minClearance(cand);
       if (score > bestScore) {
         bestScore = score;
@@ -430,6 +453,24 @@ const teamMap =
   role === "team"
     ? createMapRenderer($("#tmapsvg"), {
         interactiveTip: false,
+        onAirportClick: (code) => {
+          if (app.myHouse === null || !app.state) return;
+          const h = app.state.h[app.myHouse];
+          if (!h || h.fly || !nb(h.at).includes(code)) return;
+          const need = cost(h.at, code);
+          if (h.tk < 1) {
+            app.teamErr = "Need a ticket from Ticket table first";
+            renderTeam();
+            return;
+          }
+          if (h.fuel < need) {
+            app.teamErr = `Not enough fuel (need ${need}, have ${h.fuel})`;
+            renderTeam();
+            return;
+          }
+          app.teamErr = "";
+          send({ type: "fly", house: app.myHouse, to: code });
+        },
       })
     : null;
 
@@ -497,17 +538,18 @@ function renderHost() {
   hostMap.syncStaticState(s, app.sel);
   hostMap.syncPlanes(s, app.sel, s.paused ? s.t0 + (s.dur - s.tl) * 1000 : serverNow());
 
-  $("#lb").innerHTML = `<table class="sb"><tr><th>House</th><th>Money</th><th>Pax</th><th>Fuel</th></tr>${[...s.h]
+  $("#lb").innerHTML = `<table class="sb"><tr><th>House</th><th>Money</th><th>Pax</th><th>Fuel</th><th>Biz</th></tr>${[...s.h]
     .sort((a, b) => b.money - a.money)
     .map(
       (x) =>
         `<tr class="${x.id === app.sel ? "sel-row" : ""}" data-a="sel" data-v="${x.id}" style="cursor:pointer">
-          <td><span class="dot" style="background:${x.col}"></span>${esc(x.name)}</td>
+          <td><span class="hbadge" style="background:${x.col}">${x.id + 1}</span>${esc(x.name)}</td>
           <td class="m">$${x.money}</td>
           <td><b>${x.pax}/${x.maxPax ?? MAX_PAX}</b></td>
           <td><div class="fb"><i style="width:${Math.min(100, x.fuel)}%;background:${
             x.fuel < 25 ? "#ff6b5e" : "#46d9a0"
           }"></i></div>${x.fuel}</td>
+          <td>${x.biz || 0}</td>
         </tr>`
     )
     .join("")}</table>`;
@@ -590,7 +632,7 @@ function renderTeam() {
   if (app.myHouse === null) {
     mw.style.display = "none";
     el.innerHTML = `<div class="tw"><h2>Choose your house</h2><div class="pick">${COL.map(
-      (c, i) => `<button class="btn" style="background:${c};color:#0b1b33" data-t="pick" data-v="${i}">House ${i + 1}</button>`
+      (c, i) => `<button class="btn" style="background:${c}" data-t="pick" data-v="${i}">House ${i + 1}</button>`
     ).join("")}</div></div>`;
     return;
   }
@@ -742,7 +784,9 @@ function renderTeam() {
       </div>
       <div class="tgrid">
         <div><small>Money</small><b>&#3647;${H.money}</b></div>
-        <div><small>Passenger</small><b>${H.pax} <span class="cap">/ ${H.maxPax ?? MAX_PAX}</span></b></div>
+        <div><small>Passenger</small><b>${H.pax} <span class="cap">/ ${H.maxPax ?? MAX_PAX}</span></b>${
+          H.biz > 0 ? `<small>${H.biz} business ($${BIZ})</small>` : ""
+        }</div>
         <div><small>Fuel</small><b>${H.fuel} <span class="cap">/${MAXF}</span></b></div>
         <div><small>Ticket</small><b>${H.tk} <span class="cap">/${MAX_TK}</span></b></div>
       </div>
@@ -753,6 +797,23 @@ function renderTeam() {
             : `At ${esc(G[H.at].n)} (${s.p[H.at] ?? 0} waiting)`
         }</div>
       </div>
+      <div class="tpanel">
+        <h3>Fly to (tap route or map)</h3>
+        <div class="troutes">${
+          flActive
+            ? `<div class="tloc">In the air to ${esc(G[H.fly.to].n)}...</div>`
+            : nb(H.at)
+                .map((code) => {
+                  const c = cost(H.at, code);
+                  const disabled = s.paused || H.tk < 1 || H.fuel < c;
+                  const isDest = code === s.d;
+                  return `<button class="btn ${isDest ? "dest-btn" : ""}" data-t="fly" data-v="${code}" ${
+                    disabled ? "disabled" : ""
+                  }>${isDest ? "★ " : ""}${esc(G[code].n)} (${code}) <span>fuel ${c}</span></button>`;
+                })
+                .join("")
+        }</div>
+      </div>
       ${skillsHtml}
       ${app.teamErr ? `<p class="terr">${esc(app.teamErr)}</p>` : ""}
       <div class="tpanel">
@@ -760,7 +821,7 @@ function renderTeam() {
         ${rank
           .map(
             (x, k) =>
-              `<div class="row"><span class="dot" style="background:${x.col}"></span><span class="n">${
+              `<div class="row"><span class="hbadge" style="background:${x.col}">${x.id + 1}</span><span class="n">${
                 k + 1
               }. ${esc(x.name)}${x.id === app.myHouse ? " (you)" : ""}</span><span class="m">$${x.money}</span></div>`
           )
@@ -793,7 +854,12 @@ function renderStaff() {
   const R0 = ROLES[app.staffRole];
   const isTicketControl = app.staffRole === "tk";
   const isFuelGame = app.staffRole === "fuel";
-  if (["ev-text", "ev-skill", "s-dur"].includes(document.activeElement?.id)) return;
+  if (
+    ["ev-text", "ev-skill", "s-dur", "spawn-rate", "spawn-wait"].includes(document.activeElement?.id) ||
+    document.activeElement?.id?.startsWith("biz-")
+  ) {
+    return;
+  }
   const sessMeta = getSessionMeta(s.sid);
   const selHouse = s.h[app.sel];
   const skHouse = s.h[app.skillHouse] || s.h[0];
@@ -813,6 +879,8 @@ function renderStaff() {
     sel: isTicketControl ? app.sel : 0,
     d: isTicketControl ? s.d : "",
     dur: isTicketControl ? s.dur : 0,
+    rateScale: isTicketControl ? s.rateScale : 1,
+    maxWait: isTicketControl ? s.maxWait : 0,
     paused: s.paused,
     wait: isTicketControl ? s.p[selHouse.at] : 0,
   });
@@ -929,11 +997,53 @@ function renderStaff() {
           <button class="btn ghost" data-s="copy-staff">Copy #staff link</button>
         </div>
 
+        <h3>Spawn Settings (Airports)</h3>
+        <div class="spawn-row">
+          <span>Rate:</span>
+          ${[0.5, 1, 2, 3]
+            .map(
+              (r) =>
+                `<button class="btn ${(s.rateScale ?? 1) === r ? "on" : "ghost"}" data-s="set-rate" data-v="${r}">${r}x</button>`
+            )
+            .join("")}
+          <input id="spawn-rate" type="number" step="0.5" min="0.1" max="20" value="${s.rateScale ?? 1}">
+        </div>
+        <div class="spawn-row">
+          <span>Max waiting:</span>
+          ${[20, 40, 60, 100, 0]
+            .map(
+              (m) =>
+                `<button class="btn ${(s.maxWait ?? 0) === m ? "on" : "ghost"}" data-s="set-wait" data-v="${m}">${
+                  m === 0 ? "∞" : m
+                }</button>`
+            )
+            .join("")}
+          <input id="spawn-wait" type="number" min="0" max="1000" value="${s.maxWait ?? 0}" placeholder="0=∞">
+        </div>
+
+        <h3>Business Class (This Round · $${BIZ}/pax)</h3>
+        <div class="biz-grid">${s.h
+          .map(
+            (x) => `<div class="biz-item">
+              <span style="display:flex;align-items:center;font-weight:700"><span class="hbadge" style="background:${x.col}">${
+                x.id + 1
+              }</span>H${x.id + 1}</span>
+              <div class="biz-ctrl">
+                <button class="btn ghost" data-s="biz-step" data-h="${x.id}" data-v="-1">-</button>
+                <input id="biz-${x.id}" type="number" min="0" max="200" value="${x.biz || 0}" data-h="${x.id}">
+                <button class="btn amb" data-s="biz-step" data-h="${x.id}" data-v="1">+</button>
+              </div>
+            </div>`
+          )
+          .join("")}</div>
+
         <h3>Control house</h3>
         <div class="tabs">${s.h
           .map(
             (x) =>
-              `<button class="tab ${x.id === app.sel ? "on" : ""}" style="color:${x.col}" data-s="sel" data-v="${x.id}">${esc(x.name)}</button>`
+              `<button class="tab ${x.id === app.sel ? "on" : ""}" style="color:${x.col}" data-s="sel" data-v="${x.id}"><span class="hbadge" style="background:${x.col}">${
+                x.id + 1
+              }</span>${esc(x.name)}</button>`
           )
           .join("")}</div>
         <div class="pass" style="margin-top:10px">
@@ -942,7 +1052,7 @@ function renderStaff() {
           }</span></div>
           <div class="bd">
             <div><small>Passengers</small><b>${selHouse.pax}/${selHouse.maxPax ?? MAX_PAX}</b></div>
-            <div><small>Max Capacity</small><b>${selHouse.maxPax ?? MAX_PAX}</b></div>
+            <div><small>Business Class</small><b>${selHouse.biz || 0} ($${BIZ})</b></div>
             <div><small>Fuel</small><b>${selHouse.fuel}</b><div class="bar"><i style="width:${selHouse.fuel}%;background:${
               selHouse.fuel < 25 ? "#ff6b5e" : "#46d9a0"
             }"></i></div></div>
@@ -993,7 +1103,7 @@ function renderStaff() {
   }
 
   el.innerHTML = `<div class="tw">
-    <div class="thd" style="background:#ffb81c">
+    <div class="thd" style="background:#ffb81c;color:#0b1b33;text-shadow:none">
       <b>${esc(R0.n)}</b>
       <span class="badge ${sessMeta.isDemo ? "warn" : "live"}">${esc(sessMeta.label)}</span>
       <span class="badge ${badgeClass}">${badgeText}</span>
@@ -1024,35 +1134,22 @@ function renderStaff() {
     ${fuelGameHtml}
     <div class="sgrid">${s.h
       .map((x) => {
-        const flyHtml = isTicketControl
-          ? `<div class="sfly">${
-              x.fly
-                ? `<small>In flight: ${x.fly.from} ✈ ${x.fly.to}</small>`
-                : `<small>Fly from ${x.at}:</small><div class="sfly-btns">${nb(x.at)
-                    .map((code) => {
-                      const isDest = code === s.d;
-                      const c = cost(x.at, code);
-                      const dis = !s.started || s.paused || x.tk < 1 || x.fuel < c;
-                      return `<button class="btn ${isDest ? "dest-btn" : ""}" data-s="fly" data-h="${x.id}" data-v="${code}" ${
-                        dis ? "disabled" : ""
-                      }>${isDest ? "★ " : ""}${code} (${c})</button>`;
-                    })
-                    .join("")}</div>`
-            }</div>`
-          : "";
         const hMax = x.maxPax ?? MAX_PAX;
         return `<div class="scard">
-          <div class="sh" style="background:${x.col}"><span>${esc(x.name)}</span><span style="font-size:13px">${
+          <div class="sh" style="background:${x.col}"><span style="display:flex;align-items:center"><span class="hbadge" style="background:rgba(0,0,0,.28)">${
+            x.id + 1
+          }</span>${esc(x.name)}</span><span style="font-size:13px">${
             x.fly ? `✈ ${x.fly.to}` : `At ${x.at}`
           } · Pax ${x.pax}/${hMax}</span></div>
-          <div class="ss"><span>$${x.money}</span><span>Fuel ${x.fuel}/${MAXF}</span><span>Tickets ${x.tk}/${MAX_TK}</span><span>Max Pax ${hMax}</span></div>
+          <div class="ss"><span>$${x.money}</span><span>Fuel ${x.fuel}/${MAXF}</span><span>Tickets ${x.tk}/${MAX_TK}</span><span>${
+            x.biz > 0 ? `Biz ${x.biz} · ` : ""
+          }Max ${hMax}</span></div>
           <div class="sb2">${R0.amts
             .map((n) => {
               const disGive = (isTicketControl && x.tk >= MAX_TK) || (isFuelGame && x.fuel >= MAXF);
               return `<button class="btn amb" data-s="give" data-v="${x.id}" data-n="${n}" ${disGive ? "disabled" : ""}>+${n}</button>`;
             })
             .join("")}</div>
-          ${flyHtml}
         </div>`;
       })
       .join("")}</div>
@@ -1147,6 +1244,10 @@ document.addEventListener("pointerdown", (e) => {
     app.myHouse = null;
     app.lastTeamKey = "";
     renderTeam();
+  } else if (a === "fly") {
+    if (app.myHouse === null) return;
+    app.teamErr = "";
+    send({ type: "fly", house: app.myHouse, to: v });
   } else if (a === "tap") {
     if (app.myHouse === null) return;
     app.localTaps++;
@@ -1226,6 +1327,14 @@ document.addEventListener("pointerdown", (e) => {
   } else if (a === "fly") {
     const hId = t.dataset.h !== undefined ? Number(t.dataset.h) : app.sel;
     send({ type: "fly", house: hId, to: v });
+  } else if (a === "set-rate") {
+    send({ type: "setSpawn", rateScale: Number(v) });
+  } else if (a === "set-wait") {
+    send({ type: "setSpawn", maxWait: Number(v) });
+  } else if (a === "biz-step") {
+    const hId = Number(t.dataset.h);
+    const cur = app.state?.h[hId]?.biz || 0;
+    send({ type: "setBiz", house: hId, amount: Math.max(0, cur + Number(v)) });
   } else if (a === "newm") {
     send({ type: "newMission" });
   } else if (a === "start") {
@@ -1296,6 +1405,13 @@ document.addEventListener("change", (e) => {
     send({ type: "setDur", dur });
   } else if (e.target?.id === "ev-skill") {
     app.skillEvSelect = e.target.value;
+  } else if (e.target?.id === "spawn-rate") {
+    send({ type: "setSpawn", rateScale: Math.max(0.1, Number(e.target.value) || 1) });
+  } else if (e.target?.id === "spawn-wait") {
+    send({ type: "setSpawn", maxWait: Math.max(0, Math.floor(Number(e.target.value) || 0)) });
+  } else if (e.target?.id?.startsWith("biz-")) {
+    const hId = Number(e.target.dataset.h);
+    send({ type: "setBiz", house: hId, amount: Math.max(0, Math.floor(Number(e.target.value) || 0)) });
   }
 });
 

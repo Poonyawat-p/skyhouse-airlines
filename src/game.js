@@ -1,5 +1,6 @@
 import {
   AP,
+  BIZ,
   CLASH_MS,
   COL,
   COOLDOWN_MS,
@@ -48,11 +49,15 @@ export function normalizeState(S) {
   if (!S.sessionId) S.sessionId = "demo";
   if (S.trap === undefined) S.trap = null;
   if (S.skillEvent === undefined) S.skillEvent = null;
+  if (!Number.isFinite(Number(S.rateScale)) || S.rateScale <= 0) S.rateScale = 1;
+  if (!Number.isFinite(Number(S.maxWait)) || S.maxWait < 0) S.maxWait = 0;
   if (Array.isArray(S.houses)) {
-    for (const h of S.houses) {
+    for (let i = 0; i < S.houses.length; i++) {
+      const h = S.houses[i];
       if (!Array.isArray(h.skills)) h.skills = [];
+      h.col = COL[i] || h.col;
       h.maxPax = houseMaxPax(h);
-      delete h.biz;
+      h.biz = Math.max(0, Math.floor(Number(h.biz) || 0));
     }
   }
   return S;
@@ -82,6 +87,7 @@ export function createInitialState(now = Date.now(), rng = Math.random, opts = {
       fuel,
       tk: 0,
       maxPax: MAX_PAX,
+      biz: 0,
       pax: 0,
       money,
       fly: null,
@@ -99,6 +105,8 @@ export function createInitialState(now = Date.now(), rng = Math.random, opts = {
     started: false,
     countdownEnd: null,
     dur: DEFAULT_DUR,
+    rateScale: 1,
+    maxWait: 0,
     paused: false,
     pausedAt: null,
     lastTick: now,
@@ -148,7 +156,8 @@ function settleDestinationArrival(S, h) {
     say(S, `🕸️ ${h.name} hit a hidden trap at ${h.at}! Lost ${lost} passengers`);
   }
   if (h.pax > 0) {
-    const pay = h.pax * FARE;
+    const bizCount = Math.min(h.pax, Math.max(0, Math.floor(Number(h.biz) || 0)));
+    const pay = bizCount * BIZ + (h.pax - bizCount) * FARE;
     h.money += pay;
     say(S, `${h.name} landed at ${h.at} with ${h.pax} passengers: +$${pay}`);
     h.pax = 0;
@@ -204,8 +213,15 @@ export function advanceGame(S, now = Date.now(), rng = Math.random) {
   let changed = false;
   const dt = Math.max(0, (now - S.lastTick) / 1000);
   if (dt > 0) {
+    const scale = Number.isFinite(Number(S.rateScale)) && S.rateScale > 0 ? S.rateScale : 1;
+    const maxW = Number.isFinite(Number(S.maxWait)) && S.maxWait > 0 ? S.maxWait : 0;
     for (const a of AP) {
-      S.pool[a.c] += (S.rate[a.c] / 60) * dt;
+      const add = (S.rate[a.c] * scale / 60) * dt;
+      if (maxW > 0) {
+        if (S.pool[a.c] < maxW) S.pool[a.c] = Math.min(maxW, S.pool[a.c] + add);
+      } else {
+        S.pool[a.c] += add;
+      }
     }
     S.lastTick = now;
     changed = true;
@@ -403,16 +419,16 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
   if (!msg || typeof msg.type !== "string") return { ok: false, error: "Bad message" };
   const houseId = Number(msg.house);
 
-  if (!S.started && !["start", "reset", "setDur", "newMission", "grant", "grantSkill", "skillEvent"].includes(msg.type)) {
+  if (!S.started && !["start", "reset", "setDur", "setBiz", "setSpawn", "newMission", "grant", "grantSkill", "skillEvent"].includes(msg.type)) {
     return { ok: false, error: "Game has not started yet" };
   }
 
-  if (S.paused && !["resume", "reset", "setDur", "skillEvent"].includes(msg.type)) {
+  if (S.paused && !["resume", "reset", "setDur", "setBiz", "setSpawn", "skillEvent"].includes(msg.type)) {
     return { ok: false, error: "Game is paused" };
   }
 
   if (msg.type === "fly") {
-    if (role !== "staff" && role !== "host") return { ok: false, error: "Unauthorized" };
+    if (role !== "team" && role !== "staff" && role !== "host") return { ok: false, error: "Unauthorized" };
     return flyHouse(S, houseId, msg.to, now);
   }
 
@@ -488,6 +504,27 @@ export function applyAction(S, role, msg, now = Date.now(), rng = Math.random) {
     S.dur = Math.max(30, Math.min(3600, Math.floor(Number(msg.dur) || DEFAULT_DUR)));
     S.v++;
     return { ok: true };
+  }
+  if (msg.type === "setBiz") {
+    const h = S.houses[houseId];
+    if (!h) return { ok: false, error: "Invalid house" };
+    const amt = Math.max(0, Math.min(200, Math.floor(Number(msg.amount) || 0)));
+    h.biz = amt;
+    say(S, `${h.name} Business Class set to ${amt} seats for this round`);
+    S.v++;
+    return { ok: true, ack: `${h.name}: ${amt} Business Class seats` };
+  }
+  if (msg.type === "setSpawn") {
+    if (msg.rateScale !== undefined) {
+      const r = Number(msg.rateScale);
+      if (Number.isFinite(r) && r > 0) S.rateScale = Math.max(0.1, Math.min(20, r));
+    }
+    if (msg.maxWait !== undefined) {
+      const m = Number(msg.maxWait);
+      if (Number.isFinite(m) && m >= 0) S.maxWait = Math.min(1000, Math.floor(m));
+    }
+    S.v++;
+    return { ok: true, ack: `Spawn ${S.rateScale}x · Max waiting ${S.maxWait || "∞"}` };
   }
   if (msg.type === "pause") {
     if (!S.paused) {
@@ -604,6 +641,8 @@ export function packState(S, now = Date.now(), extra = {}) {
     countdownEnd: S.countdownEnd || null,
     paused: S.paused,
     dur: S.dur,
+    rateScale: S.rateScale ?? 1,
+    maxWait: S.maxWait ?? 0,
     d: S.dest,
     t0: S.t0,
     tl: S.started ? Math.max(0, Math.round(S.dur - (effNow - S.t0) / 1000)) : S.dur,
@@ -618,6 +657,7 @@ export function packState(S, now = Date.now(), extra = {}) {
       tk: h.tk,
       pax: h.pax,
       maxPax: houseMaxPax(h),
+      biz: Math.max(0, Math.floor(Number(h.biz) || 0)),
       money: h.money,
       picked: h.picked,
       fly: h.fly,

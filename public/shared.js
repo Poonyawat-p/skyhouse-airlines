@@ -42,12 +42,19 @@ export const E = [
   ["SVO", "CAI"], ["SVO", "LHR"], ["DRW", "PER"], ["DRW", "SYD"], ["AKL", "SYD"],
   ["AKL", "TYO"], ["OVB", "DEL"], ["OVB", "PEK"], ["YKS", "PEK"], ["YKS", "TYO"],
   ["PPT", "HNL"], ["PPT", "LAX"],
+  ["ANC", "YKS"], ["HNL", "TYO"], ["PPT", "AKL"],
 ];
 
-export const COL = ["#ff5a5f", "#ffb020", "#3ddc97", "#4cc9f0", "#b388ff", "#ff7ab6"];
+export const WRAP_KEYS = new Set(["ANC-YKS", "YKS-ANC", "HNL-TYO", "TYO-HNL", "PPT-AKL", "AKL-PPT"]);
+export function isWrap(a, b) {
+  return WRAP_KEYS.has(`${a}-${b}`);
+}
+
+export const COL = ["#10a388", "#c02b28", "#68b06c", "#1f9d3a", "#d06bc4", "#4598ee"];
 export const STARTS = ["BKK", "LAX", "LHR", "SYD", "JNB", "GIG"];
 
 export const FARE = 100;
+export const BIZ = 250;
 export const MAXF = 100;
 export const MAX_PAX = 40;
 export const MAX_TK = 1;
@@ -109,12 +116,22 @@ export function nb(c) {
 }
 
 export function cost(a, b) {
-  return Math.max(5, Math.round(Math.hypot(G[a].x - G[b].x, G[a].y - G[b].y) / 14));
+  const dxRaw = Math.abs(G[a].x - G[b].x);
+  const dx = isWrap(a, b) ? 1400 - dxRaw : dxRaw;
+  return Math.max(5, Math.round(Math.hypot(dx, G[a].y - G[b].y) / 14));
+}
+
+export function wrapPair(a, b) {
+  const p = G[a];
+  const q = G[b];
+  if (!isWrap(a, b)) return { p, q };
+  // Shift the destination across the 1400px seam along the shortest Pacific path
+  const qx = q.x < p.x ? q.x + 1400 : q.x - 1400;
+  return { p, q: { x: qx, y: q.y } };
 }
 
 export function ctrl(a, b) {
-  const p = G[a];
-  const q = G[b];
+  const { p, q } = wrapPair(a, b);
   return {
     x: (p.x + q.x) / 2 - (q.y - p.y) * 0.14,
     y: (p.y + q.y) / 2 + (q.x - p.x) * 0.14,
@@ -122,13 +139,14 @@ export function ctrl(a, b) {
 }
 
 export function bez(a, b, t) {
-  const p = G[a];
-  const q = G[b];
+  const { p, q } = wrapPair(a, b);
   const c = ctrl(a, b);
   const u = 1 - t;
+  const x = u * u * p.x + 2 * u * t * c.x + t * t * q.x;
+  const y = u * u * p.y + 2 * u * t * c.y + t * t * q.y;
   return {
-    x: u * u * p.x + 2 * u * t * c.x + t * t * q.x,
-    y: u * u * p.y + 2 * u * t * c.y + t * t * q.y,
+    x: isWrap(a, b) ? ((x % 1400) + 1400) % 1400 : x,
+    y,
     h:
       (Math.atan2(
         2 * u * (c.y - p.y) + 2 * t * (q.y - c.y),
