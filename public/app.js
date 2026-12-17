@@ -1472,9 +1472,12 @@ function renderStaff() {
   const el = $("#staffp");
   if (!ROLES[app.staffRole]) {
     el.innerHTML = `<div class="tw">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap">
         <h2 style="margin:0">Which table are you?</h2>
-        <a href="#control" class="btn ghost gear-btn" title="Open Control Tower">${GEAR_SVG}<span>Control</span></a>
+        <div class="rew">
+          <a href="#leaderboard" target="_blank" class="btn ghost" title="Open OBS Leaderboard (1920x1080)">🏆 Leaderboard</a>
+          <a href="#control" class="btn ghost gear-btn" title="Open Control Tower">${GEAR_SVG}<span>Control</span></a>
+        </div>
       </div>
       <div class="pick">${Object.entries(ROLES)
         .map(([k, r]) => `<button class="btn amb" data-s="role" data-v="${k}">${esc(r.n)}</button>`)
@@ -1496,6 +1499,12 @@ function renderStaff() {
           ${Object.entries(ROLES)
             .map(([k, r]) => `<button class="btn ghost" data-s="copy-table" data-v="${k}">Copy ${esc(r.n)}</button>`)
             .join("")}
+        </div>
+        <h3>OBS / Broadcast Links</h3>
+        <div class="rew">
+          <button class="btn ghost" data-s="copy-leaderboard">📋 Copy #leaderboard (OBS 1920×1080)</button>
+          <a href="#leaderboard" target="_blank" class="btn ghost">↗ Open #leaderboard</a>
+          <button class="btn ghost" data-s="copy-control">📋 Copy #control</button>
         </div>
       </div>
     </div>`;
