@@ -24,6 +24,7 @@
         <span id="timer-lbl">New destination in</span>
         <b id="tl">5:00</b>
       </div>
+      <div id="auction-hud" class="auction-hud" hidden></div>
       <div class="board" id="lb"></div>
       <div class="sec">
         <h3>Live Feed</h3>
@@ -38,7 +39,10 @@
   <button id="snd-arm" class="snd-arm" hidden>Click anywhere to enable sound</button>
 
   <div id="staffp"></div>
+  <div id="controlp"></div>
+  <div id="leaderboardp"></div>
   <div id="fuel-ov" class="fuel-ov" hidden></div>
+  <div id="cap-ov" class="fuel-ov cap-ov" hidden></div>
 
   <div id="team">
     <div class="tmapw" id="tmapw" style="display:none">
@@ -84,6 +88,12 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
+
+  <div id="xmas-layer" class="xmas-layer" hidden aria-hidden="true">
+    <canvas id="xmas-snow"></canvas>
+    <div class="xmas-snowbank" id="xmas-snowbank"></div>
+    <div id="xmas-santas" class="xmas-santas"></div>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>

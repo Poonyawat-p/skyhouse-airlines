@@ -1,9 +1,34 @@
-// Procedural Web Audio sound design for Skyhouse Airlines Control Tower.
-// Zero external audio files; syncs with 3-2-1 countdown + 1.5s ease-in zoom morph.
+// Audio engine for Skyhouse Airlines Control Tower.
+// Prefers real recorded Foley/SFX samples from /sfx/*.mp3 (Cloudflare Workers Static Assets),
+// with graceful fallback to Web Audio tones when a sample file is not yet placed.
 
 let ctx = null;
 let master = null;
 let noiseBuf = null;
+let muted = false;
+let volume = 0.8;
+
+export const SFX_MANIFEST = {
+  countdown: { src: "/sfx/countdown-tick.mp3", gain: 0.85 },
+  launch: { src: "/sfx/cabin-chime-takeoff.mp3", gain: 0.9 },
+  clash: { src: "/sfx/clash-impact.mp3", gain: 0.95, cooldownMs: 500 },
+  event_alert: { src: "/sfx/event-alert.mp3", gain: 0.9, cooldownMs: 500 },
+  warp: { src: "/sfx/skywarp.mp3", gain: 0.85 },
+  hijack: { src: "/sfx/skyjack-boom.mp3", gain: 0.9 },
+  trap_arm: { src: "/sfx/trap-arm.mp3", gain: 0.65 },
+  trap_hit: { src: "/sfx/trap-hit.mp3", gain: 0.9 },
+  santa_start: { src: "/sfx/santa-bells.mp3", gain: 0.85 },
+  santa_win: { src: "/sfx/santa-win.mp3", gain: 0.9 },
+  santa_lose: { src: "/sfx/santa-lose.mp3", gain: 0.9 },
+  auction_start: { src: "/sfx/auction-gavel.mp3", gain: 0.85, cooldownMs: 400 },
+  final_tick: { src: "/sfx/stopwatch-tick.mp3", gain: 0.65 },
+  game_end: { src: "/sfx/victory-fanfare.mp3", gain: 0.95 },
+};
+
+const bufferCache = new Map();
+const pendingLoads = new Map();
+const missingKeys = new Set();
+const lastPlayedAt = new Map();
 
 function ensureCtx() {
   if (typeof window === "undefined") return null;
@@ -16,11 +41,127 @@ function ensureCtx() {
     comp.knee.value = 12;
     comp.ratio.value = 4;
     master = ctx.createGain();
-    master.gain.value = 0.72;
+    master.gain.value = muted ? 0 : volume;
     master.connect(comp);
     comp.connect(ctx.destination);
   }
   return ctx;
+}
+
+async function loadSample(key) {
+  const entry = SFX_MANIFEST[key];
+  if (!entry || missingKeys.has(key)) return null;
+  if (bufferCache.has(key)) return bufferCache.get(key);
+  if (pendingLoads.has(key)) return pendingLoads.get(key);
+
+  const c = ensureCtx();
+  if (!c) return null;
+
+  const task = fetch(entry.src)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .then((arr) => c.decodeAudioData(arr))
+    .then((buf) => {
+      bufferCache.set(key, buf);
+      return buf;
+    })
+    .catch((err) => {
+      console.warn(`[sfx] failed to load ${key} (${entry.src}):`, err);
+      missingKeys.add(key);
+      return null;
+    })
+    .finally(() => {
+      pendingLoads.delete(key);
+    });
+
+  pendingLoads.set(key, task);
+  return task;
+}
+
+export function preloadAllSfx() {
+  if (typeof window === "undefined") return Promise.resolve();
+  return Promise.all(Object.keys(SFX_MANIFEST).map((k) => loadSample(k))).then(() => undefined);
+}
+
+function playBuffer(key, buf, opts = {}) {
+  const c = ensureCtx();
+  if (!c || c.state !== "running" || !buf || muted) return false;
+  const entry = SFX_MANIFEST[key] || {};
+  const src = c.createBufferSource();
+  src.buffer = buf;
+
+  const jitter = opts.jitter ?? entry.jitter ?? 0;
+  const baseRate = opts.rate ?? 1;
+  src.playbackRate.value = jitter > 0 ? baseRate * (1 + (Math.random() * 2 - 1) * jitter) : baseRate;
+
+  const g = c.createGain();
+  g.gain.value = opts.gain ?? entry.gain ?? 0.8;
+  src.connect(g);
+  g.connect(master);
+  src.start();
+  return true;
+}
+
+function tryPlaySample(key, opts = {}, fallbackFn = null) {
+  const c = ensureCtx();
+  if (!c || muted || volume <= 0) return;
+  const entry = SFX_MANIFEST[key] || {};
+  const cd = entry.cooldownMs || 0;
+  if (cd > 0) {
+    const nowMs = performance.now();
+    const prevMs = lastPlayedAt.get(key) || 0;
+    if (nowMs - prevMs < cd) return;
+    lastPlayedAt.set(key, nowMs);
+  }
+  const runPlay = () => {
+    if (c.state !== "running" || muted || volume <= 0) return;
+    const cached = bufferCache.get(key);
+    if (cached) {
+      playBuffer(key, cached, opts);
+      return;
+    }
+    if (!missingKeys.has(key)) {
+      loadSample(key).then((buf) => {
+        if (buf) playBuffer(key, buf, opts);
+        else if (fallbackFn) fallbackFn();
+      });
+      return;
+    }
+    if (fallbackFn) fallbackFn();
+  };
+  if (c.state === "suspended") {
+    c.resume().then(runPlay).catch(() => {});
+    return;
+  }
+  runPlay();
+}
+
+function syncMasterGain() {
+  if (master && ctx) {
+    master.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.015);
+  }
+}
+
+export function setMuted(nextMuted) {
+  muted = Boolean(nextMuted);
+  syncMasterGain();
+}
+
+export function isMuted() {
+  return muted;
+}
+
+export function setVolume(nextVol) {
+  const n = Number(nextVol);
+  if (!Number.isFinite(n)) return;
+  volume = Math.max(0, Math.min(1, n));
+  syncMasterGain();
+}
+
+export function getVolume() {
+  return volume;
 }
 
 function getNoiseBuffer(c) {
@@ -63,18 +204,27 @@ function playTone(c, { freq, freqEnd, type = "sine", start = 0, dur = 0.4, attac
 export function unlockAudio() {
   const c = ensureCtx();
   if (!c) return Promise.resolve(false);
+  const done = (ok) => {
+    if (ok) preloadAllSfx();
+    return ok;
+  };
   if (c.state === "suspended") {
-    return c.resume().then(() => c.state === "running").catch(() => false);
+    return c.resume().then(() => done(c.state === "running")).catch(() => false);
   }
-  return Promise.resolve(c.state === "running");
+  return Promise.resolve(done(c.state === "running"));
 }
 
 export function isAudioReady() {
   return Boolean(ctx && ctx.state === "running");
 }
 
-// 3, 2, 1: Aviation radar sonar ping + sub-bass impact rising in pitch
+// 3, 2, 1: Mechanical cockpit switch / chime rising slightly in pitch
 export function playCountdown(digit) {
+  const rate = digit === 1 ? 1.12 : digit === 2 ? 1.06 : 1.0;
+  tryPlaySample("countdown", { rate }, () => playCountdownSynth(digit));
+}
+
+function playCountdownSynth(digit) {
   const c = ensureCtx();
   if (!c || c.state !== "running") return;
   const tones = {
@@ -93,6 +243,10 @@ export function playCountdown(digit) {
 
 // Takeoff + 1.5s ease-in morph whoosh + Control Tower chime arrival resolve
 export function playLaunchSequence() {
+  tryPlaySample("launch", {}, playLaunchSequenceSynth);
+}
+
+function playLaunchSequenceSynth() {
   const c = ensureCtx();
   if (!c || c.state !== "running") return;
   const t0 = c.currentTime;
@@ -159,4 +313,136 @@ export function playLaunchSequence() {
       gain: 0.13,
     });
   });
+}
+
+// Skill 1: Skywarp Express — hyper-jump wind gust + crystalline bell
+export function playWarpSfx() {
+  tryPlaySample("warp", {}, playWarpSfxSynth);
+}
+
+function playWarpSfxSynth() {
+  const c = ensureCtx();
+  if (!c || c.state !== "running") return;
+  playTone(c, { freq: 220, freqEnd: 1760, type: "sawtooth", start: 0, dur: 0.36, attack: 0.01, gain: 0.16 });
+  playTone(c, { freq: 440, freqEnd: 2640, type: "sine", start: 0.03, dur: 0.38, attack: 0.01, gain: 0.18 });
+  [880, 1174.66, 1567.98].forEach((freq, idx) => {
+    playTone(c, { freq, type: "triangle", start: 0.28 + idx * 0.05, dur: 0.45, attack: 0.01, gain: 0.14 });
+  });
+}
+
+// Skill 2: Skyjack Bomb — real blast + jet pass
+export function playHijackSfx() {
+  tryPlaySample("hijack", {}, playHijackSfxSynth);
+}
+
+function playHijackSfxSynth() {
+  const c = ensureCtx();
+  if (!c || c.state !== "running") return;
+  const t0 = c.currentTime;
+  playTone(c, { freq: 140, freqEnd: 32, type: "sine", start: 0, dur: 0.6, attack: 0.005, gain: 0.42 });
+  playTone(c, { freq: 210, freqEnd: 55, type: "sawtooth", start: 0, dur: 0.38, attack: 0.005, gain: 0.22 });
+
+  const src = c.createBufferSource();
+  src.buffer = getNoiseBuffer(c);
+  const lp = c.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.setValueAtTime(1600, t0);
+  lp.frequency.exponentialRampToValueAtTime(160, t0 + 0.55);
+  const ng = c.createGain();
+  ng.gain.setValueAtTime(0.001, t0);
+  ng.gain.linearRampToValueAtTime(0.35, t0 + 0.015);
+  ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+  src.connect(lp);
+  lp.connect(ng);
+  ng.connect(master);
+  src.start(t0);
+  src.stop(t0 + 0.65);
+
+  playTone(c, { freq: 740, freqEnd: 987.77, type: "square", start: 0.22, dur: 0.22, attack: 0.01, gain: 0.09 });
+}
+
+// Skill 3a: Phantom Snare armed (mechanical lock)
+export function playTrapArmSfx() {
+  tryPlaySample("trap_arm", {}, playTrapArmSfxSynth);
+}
+
+function playTrapArmSfxSynth() {
+  const c = ensureCtx();
+  if (!c || c.state !== "running") return;
+  playTone(c, { freq: 520, freqEnd: 340, type: "triangle", start: 0, dur: 0.16, attack: 0.006, gain: 0.14 });
+  playTone(c, { freq: 780, freqEnd: 620, type: "sine", start: 0.08, dur: 0.22, attack: 0.006, gain: 0.12 });
+}
+
+// Skill 3b: Phantom Snare triggered! (metal trap snap + alarm)
+export function playTrapHitSfx() {
+  tryPlaySample("trap_hit", {}, playTrapHitSfxSynth);
+}
+
+function playTrapHitSfxSynth() {
+  const c = ensureCtx();
+  if (!c || c.state !== "running") return;
+  const t0 = c.currentTime;
+  // Sharp metallic snare snap
+  playTone(c, { freq: 1100, freqEnd: 160, type: "sawtooth", start: 0, dur: 0.22, attack: 0.004, gain: 0.28 });
+  playTone(c, { freq: 160, freqEnd: 48, type: "sine", start: 0.02, dur: 0.55, attack: 0.005, gain: 0.36 });
+
+  const src = c.createBufferSource();
+  src.buffer = getNoiseBuffer(c);
+  const hp = c.createBiquadFilter();
+  hp.type = "bandpass";
+  hp.Q.value = 2.0;
+  hp.frequency.setValueAtTime(2400, t0);
+  hp.frequency.exponentialRampToValueAtTime(420, t0 + 0.35);
+  const ng = c.createGain();
+  ng.gain.setValueAtTime(0.001, t0);
+  ng.gain.linearRampToValueAtTime(0.3, t0 + 0.01);
+  ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
+  src.connect(hp);
+  hp.connect(ng);
+  ng.connect(master);
+  src.start(t0);
+  src.stop(t0 + 0.42);
+
+  // Ominous descending tritone alarm
+  [622.25, 440, 311.13].forEach((freq, idx) => {
+    playTone(c, { freq, type: "sawtooth", start: 0.12 + idx * 0.11, dur: 0.28, attack: 0.01, gain: 0.14 });
+  });
+}
+
+// --- New real-Foley cue functions (play when /sfx/*.mp3 files are added) ---
+
+export function playClashSfx() {
+  tryPlaySample("clash");
+}
+
+export function playEventAlertSfx() {
+  tryPlaySample("event_alert");
+}
+
+export function playSantaStartSfx() {
+  tryPlaySample("santa_start");
+}
+
+export function playSantaWinSfx() {
+  tryPlaySample("santa_win");
+}
+
+export function playSantaLoseSfx() {
+  tryPlaySample("santa_lose", {}, playTrapHitSfxSynth);
+}
+
+export function playAuctionStartSfx() {
+  tryPlaySample("auction_start");
+}
+
+export function playFinalTickSfx() {
+  tryPlaySample("final_tick");
+}
+
+export function playGameEndSfx() {
+  tryPlaySample("game_end");
+}
+
+export function playTestSfx() {
+  tryPlaySample("countdown", { rate: 1.0 }, () => playCountdownSynth(1));
 }

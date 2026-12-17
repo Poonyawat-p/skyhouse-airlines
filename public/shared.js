@@ -50,27 +50,34 @@ export function isWrap(a, b) {
   return WRAP_KEYS.has(`${a}-${b}`);
 }
 
-export const COL = ["#10a388", "#c02b28", "#68b06c", "#1f9d3a", "#d06bc4", "#4598ee"];
-export const STARTS = ["BKK", "LAX", "LHR", "SYD", "JNB", "GIG"];
+export const COL = ["#00b4d8", "#c02b28", "#68b06c", "#1f9d3a", "#d06bc4", "#4598ee"];
+export const STARTS = ["HNL", "SVO", "SCL", "LOS", "GIG", "LHR"];
+export const INITIAL_DESTS = ["MEX", "NBO"];
 
 export const FARE = 100;
 export const BIZ = 250;
 export const MAXF = 100;
-export const MAX_PAX = 40;
+export const MAX_PAX = 50;
 export const MAX_TK = 1;
-export const DEFAULT_DUR = 300;
+export const DEFAULT_DUR = 360;
 export const FLIGHT_MS = 1600;
 export const CLASH_MS = 7000;
 export const COOLDOWN_MS = 8000;
+export const AUCTION_MS = 60000;
+export const AUCTION_RESULT_MS = 5000;
+export const SANTA_CLASH_MS = 10000;
+export const SANTA_CLASH_TARGET = 100;
+export const SANTA_INTERVAL_MIN_MS = 75000;
+export const SANTA_INTERVAL_MAX_MS = 120000;
 
 export const SESSIONS = [
-  { id: "demo", label: "Demo", day: 0, isDemo: true, hasSkills: true, prevSession: null },
-  { id: "s1", label: "Session 1", day: 1, isDemo: false, hasSkills: false, prevSession: null },
-  { id: "s2", label: "Session 2", day: 1, isDemo: false, hasSkills: false, prevSession: "s1" },
-  { id: "s3", label: "Session 3", day: 2, isDemo: false, hasSkills: true, prevSession: "s2" },
-  { id: "s4", label: "Session 4", day: 2, isDemo: false, hasSkills: true, prevSession: "s3" },
-  { id: "s5", label: "Session 5", day: 3, isDemo: false, hasSkills: false, prevSession: "s4" },
-  { id: "s6", label: "Session 6", day: 3, isDemo: false, hasSkills: false, prevSession: "s5" },
+  { id: "demo", label: "Demo", day: 0, isDemo: true, hasSkills: true, hasJet: true, hasXmas: true, prevSession: null },
+  { id: "s1", label: "Session 1", day: 1, isDemo: false, hasSkills: false, hasJet: false, hasXmas: false, prevSession: null },
+  { id: "s2", label: "Session 2", day: 1, isDemo: false, hasSkills: false, hasJet: false, hasXmas: false, prevSession: "s1" },
+  { id: "s3", label: "Session 3", day: 2, isDemo: false, hasSkills: true, hasJet: false, hasXmas: true, prevSession: "s2" },
+  { id: "s4", label: "Session 4", day: 2, isDemo: false, hasSkills: true, hasJet: false, hasXmas: true, prevSession: "s3" },
+  { id: "s5", label: "Session 5", day: 3, isDemo: false, hasSkills: false, hasJet: true, hasXmas: false, prevSession: "s4" },
+  { id: "s6", label: "Session 6", day: 3, isDemo: false, hasSkills: false, hasJet: false, hasXmas: false, prevSession: "s5" },
 ];
 
 export const SESSION_MAP = Object.fromEntries(SESSIONS.map((s) => [s.id, s]));
@@ -84,7 +91,7 @@ export const SKILLS = {
     id: "warp",
     name: "Skywarp Express",
     icon: "⚡",
-    desc: "Warp straight to the Target Landmark (0 fuel, 0 ticket) and deliver passengers immediately.",
+    desc: "Warp straight to a Target Landmark (0 fuel, 0 ticket) and deliver passengers immediately.",
   },
   hijack: {
     id: "hijack",
@@ -96,21 +103,31 @@ export const SKILLS = {
     id: "trap",
     name: "Phantom Snare",
     icon: "🕸️",
-    desc: "Hide an invisible trap at the Target Landmark. The next rival to land loses 50% of passengers.",
+    desc: "Hide an invisible trap at the Target Landmarks. The next rival to land loses 50% of passengers.",
   },
 };
 
 export const ROLES = {
   tk: { n: "Ticket table", lab: "tickets", amts: [1] },
-  fuel: { n: "Fuel table", lab: "fuel", amts: [20] },
+  fuel: { n: "Fuel table", lab: "fuel", amts: [30] },
   cap: { n: "Upgrade table", lab: "max passengers", amts: [1] },
 };
 
+export const CAP_FLASH_MS = 500;
+export const CAP_COLORS = [
+  { id: 0, hex: "#ef4444", name: "Red" },
+  { id: 1, hex: "#3b82f6", name: "Blue" },
+  { id: 2, hex: "#22c55e", name: "Green" },
+  { id: 3, hex: "#eab308", name: "Yellow" },
+  { id: 4, hex: "#a855f7", name: "Purple" },
+  { id: 5, hex: "#f97316", name: "Orange" },
+];
+
 export function calcFuelFromTimer(elapsedSec) {
-  if (!Number.isFinite(elapsedSec) || elapsedSec < 0 || Math.round(elapsedSec * 100) > 1000) {
+  if (!Number.isFinite(elapsedSec) || elapsedSec < 0 || Math.round(elapsedSec * 100) > 500) {
     return 0;
   }
-  return Math.max(0, Math.min(20, Math.round(elapsedSec * 2)));
+  return Math.max(0, Math.min(30, Math.round(elapsedSec * 6)));
 }
 
 export function nb(c) {

@@ -56,6 +56,8 @@ export class GameRoom extends DurableObject {
     this.state = null;
     this.checkpoints = [];
     this.lastD1Sync = 0;
+    this.lastTapBroadcast = 0;
+    this.tapFlushTimer = null;
     ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS room_state (
@@ -212,7 +214,11 @@ export class GameRoom extends DurableObject {
   }
 
   async scheduleNextAlarm(now) {
-    if ((!this.state.started && !this.state.countdownEnd) || this.state.paused || this.ctx.getWebSockets().length === 0) {
+    if (
+      (!this.state.started && !this.state.countdownEnd && !this.state.auction && !this.state.skillEvent?.expiresAt) ||
+      this.state.paused ||
+      this.ctx.getWebSockets().length === 0
+    ) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -414,6 +420,7 @@ export class GameRoom extends DurableObject {
     const now = Date.now();
     const adv = advanceGame(this.state, now);
 
+    const hadSanta = Boolean(this.state.santaClash);
     let res = null;
     if (["switchSession", "saveCheckpoint", "reset"].includes(msg.type)) {
       if (role !== "host" && role !== "staff") {
@@ -424,15 +431,53 @@ export class GameRoom extends DurableObject {
     } else {
       res = applyAction(this.state, role, msg, now);
     }
+    const tapResolvedSanta = hadSanta && !this.state.santaClash;
 
     if (adv || res.ok) {
-      this.saveState(now);
-      const forceSync = ["switchSession", "saveCheckpoint", "reset", "grantSkill", "skillEvent", "useSkill"].includes(
-        msg.type
-      );
-      this.scheduleD1Sync(now, forceSync);
-      this.broadcast(now);
-      await this.scheduleNextAlarm(now);
+      if (msg.type === "tap" && res.ok && !adv && !tapResolvedSanta) {
+        if (now - this.lastTapBroadcast >= 120) {
+          if (this.tapFlushTimer) {
+            clearTimeout(this.tapFlushTimer);
+            this.tapFlushTimer = null;
+          }
+          this.lastTapBroadcast = now;
+          this.broadcast(now);
+        } else if (!this.tapFlushTimer) {
+          this.tapFlushTimer = setTimeout(() => {
+            this.tapFlushTimer = null;
+            const tNow = Date.now();
+            this.lastTapBroadcast = tNow;
+            if (this.ctx.getWebSockets().length > 0) {
+              this.broadcast(tNow);
+            }
+          }, 120);
+        }
+      } else {
+        if (this.tapFlushTimer) {
+          clearTimeout(this.tapFlushTimer);
+          this.tapFlushTimer = null;
+        }
+        this.saveState(now);
+        const forceSync = [
+          "switchSession",
+          "saveCheckpoint",
+          "reset",
+          "grantSkill",
+          "revokeSkill",
+          "setJet",
+          "setSantaCfg",
+          "skillEvent",
+          "useSkill",
+          "startAuction",
+          "endAuction",
+          "cancelAuction",
+          "setLeaderboard",
+        ].includes(msg.type);
+        this.scheduleD1Sync(now, forceSync);
+        this.lastTapBroadcast = now;
+        this.broadcast(now);
+        await this.scheduleNextAlarm(now);
+      }
     }
 
     if (!res.ok) {
@@ -462,6 +507,10 @@ export class GameRoom extends DurableObject {
       // Ignore already closed socket
     }
     if (this.ctx.getWebSockets().length === 0) {
+      if (this.tapFlushTimer) {
+        clearTimeout(this.tapFlushTimer);
+        this.tapFlushTimer = null;
+      }
       await this.syncSessionToD1(this.state, Date.now(), true);
       await this.ctx.storage.deleteAlarm();
     }
@@ -474,6 +523,10 @@ export class GameRoom extends DurableObject {
       // Ignore already closed socket
     }
     if (this.ctx.getWebSockets().length === 0) {
+      if (this.tapFlushTimer) {
+        clearTimeout(this.tapFlushTimer);
+        this.tapFlushTimer = null;
+      }
       await this.syncSessionToD1(this.state, Date.now(), true);
       await this.ctx.storage.deleteAlarm();
     }
