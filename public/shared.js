@@ -50,7 +50,7 @@ export function isWrap(a, b) {
   return WRAP_KEYS.has(`${a}-${b}`);
 }
 
-export const COL = ["#00b4d8", "#c02b28", "#68b06c", "#1f9d3a", "#d06bc4", "#4598ee"];
+export const COL = ["#00b4d8", "#c02b28", "#68b06c", "#7b8494", "#d06bc4", "#4598ee"];
 export const STARTS = ["HNL", "SVO", "SCL", "LOS", "GIG", "LHR"];
 export const INITIAL_DESTS = ["MEX", "NBO"];
 
