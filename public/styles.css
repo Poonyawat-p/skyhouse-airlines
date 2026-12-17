@@ -1405,7 +1405,7 @@ body.xmas .tdest::before {
 body.leaderboard {
   margin: 0;
   padding: 0;
-  background: #0d1c33;
+  background: #0b1b37;
   overflow: hidden;
   width: 100vw;
   height: 100vh;
@@ -1416,7 +1416,7 @@ body.leaderboard #leaderboardp {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0d1c33;
+  background: #0b1b37;
   overflow: hidden;
 }
 .lb-stage {
@@ -1424,7 +1424,7 @@ body.leaderboard #leaderboardp {
   width: 1920px;
   height: 1080px;
   flex-shrink: 0;
-  background: #0d1c33 url("./leaderboard-bg.png") center / 1920px 1080px no-repeat;
+  background: #0b1b37 url("./leaderboard-bg.png") center / 1920px 1080px no-repeat;
   transform-origin: center center;
   overflow: hidden;
   user-select: none;
